@@ -404,7 +404,7 @@ if output="$(provision_with 'command() {
 else
     ok 'unreachable: provisioning stops'
 fi
-assert 'unreachable: the message says nothing was changed' grep -q 'cannot read the database; nothing was changed' <<<"$output"
+assert 'unreachable: the message says the database is left alone' grep -q 'cannot read the database; not touching it' <<<"$output"
 check 'unreachable: nothing was reset' 1 "$(marker_posts)"
 # WordPress swallows a failed query: "not installed", and no users, while the database has both.
 # shellcheck disable=SC2016 # expanded inside the container
@@ -537,7 +537,9 @@ inode="$(in_site stat -c %i "$lock" 2>/dev/null)" || true
 
 # Held by someone else: visitors and the health check carry on, a reset gives up without a change.
 new_marker >/dev/null || true
-in_site flock "$lock" sleep 30 &
+# Held until released below, so a slow machine cannot run out of time between the checks.
+# shellcheck disable=SC2016 # expanded inside the container
+in_site flock "$lock" bash -c 'for _ in $(seq 300); do [[ -e /tmp/fixwell-release ]] && exit 0; sleep 1; done' &
 holder=$!
 assert 'lock: it can be held' wait_until in_site bash -c '! flock -n "$1" true' _ "$lock"
 check 'lock held: / answers 200' 200 "$(status_of "$site/")"
@@ -550,7 +552,9 @@ fi
 reset_log+="$output"
 assert 'lock held: the error names the lock' grep -qF "error: the provisioning lock $lock was still held" <<<"$output"
 check 'lock held: the refused reset changed nothing' 1 "$(marker_posts)"
+in_site touch /tmp/fixwell-release || true
 wait "$holder" || true
+in_site rm -f /tmp/fixwell-release || true
 
 # A reset that is slow just after it emptied the database, and a restart of the site meanwhile.
 # shellcheck disable=SC2016 # expanded inside the container

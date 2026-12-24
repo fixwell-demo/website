@@ -51,7 +51,7 @@ done
 # administrator, and no later run could complete either. Nothing in such a database is worth keeping.
 # Only an answer from the database may lead to the reset. Not `wp core is-installed` or `wp user
 # list`: WordPress reports "no" and "none" for a query that failed.
-ask() { wp db query "$1" --skip-column-names || die 'cannot read the database; nothing was changed'; }
+ask() { wp db query "$1" --skip-column-names || die 'cannot read the database; not touching it'; }
 if [[ "$immutable" == 1 ]]; then
     tables="$(ask 'SHOW TABLES')"
     if [[ -n "$tables" ]]; then
