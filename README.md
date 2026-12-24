@@ -113,7 +113,7 @@ Only free Elementor widgets are used.
 **Changing a page:**
 
 1. Edit the page in the Elementor editor on the local site (http://localhost:8080).
-2. Run `make export-templates`. It writes all four template files.
+2. Run `make export-templates`. It writes the template file of every Elementor page.
 3. Commit the template files that changed.
 
 **Adding a page:** add a row marked `elementor` to `provision/content/pages.tsv`, create the page with that
