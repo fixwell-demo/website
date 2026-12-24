@@ -54,8 +54,9 @@ function fixwell_canonical( $value ) {
 }
 
 /**
- * Stops at the first element that Elementor would drop when saving: an unknown element type, or a
- * widget that is not registered or is only the placeholder that advertises a Pro widget.
+ * Stops at the first element the page could not show: an element or widget type that is not
+ * registered, which save() drops, or the placeholder that advertises a Pro one, which is stored
+ * but renders nothing on the free version.
  *
  * @param array  $elements Elements of a template.
  * @param string $file     Template file, for the message.
@@ -72,8 +73,15 @@ function fixwell_check_elements( array $elements, $file ) {
 			if ( $widget instanceof \Elementor\Modules\Promotions\Widgets\Pro_Widget_Promotion ) {
 				WP_CLI::error( "$file uses the widget type '$name', which needs Elementor Pro" );
 			}
-		} elseif ( ! $type || ! Plugin::$instance->elements_manager->get_element_types( $type ) ) {
-			WP_CLI::error( "$file uses the element type '$type', which is not registered" );
+		} else {
+			$element_type = $type ? Plugin::$instance->elements_manager->get_element_types( $type ) : null;
+			if ( ! $element_type ) {
+				WP_CLI::error( "$file uses the element type '$type', which is not registered" );
+			}
+			// The atomic elements mark their placeholders with a meta item instead of a class.
+			if ( method_exists( $element_type, 'get_meta_item' ) && $element_type->get_meta_item( 'is_pro_promotion' ) ) {
+				WP_CLI::error( "$file uses the element type '$type', which needs Elementor Pro" );
+			}
 		}
 		fixwell_check_elements( (array) ( $element['elements'] ?? array() ), $file );
 	}
@@ -177,7 +185,7 @@ function fixwell_apply_kit( array $wanted ) {
 function fixwell_snapshot_page( $id ) {
 	$post = get_post( $id, ARRAY_A );
 	$meta = array();
-	foreach ( array( '_elementor_data', '_elementor_page_settings', '_elementor_edit_mode', '_elementor_template_type', '_elementor_version', '_wp_page_template' ) as $key ) {
+	foreach ( array( '_elementor_data', '_elementor_data_last_editor', '_elementor_page_settings', '_elementor_edit_mode', '_elementor_template_type', '_elementor_version', '_wp_page_template' ) as $key ) {
 		// Null marks a key that did not exist.
 		$meta[ $key ] = metadata_exists( 'post', $id, $key ) ? get_post_meta( $id, $key, true ) : null;
 	}
@@ -217,8 +225,8 @@ function fixwell_restore_page( $id, array $snapshot ) {
 
 /**
  * Saves a template into its page. save() reports success even when it drops settings or filters
- * markup, so what was stored is read back before the hash is recorded. A page that reads back
- * differently is restored to what it held before.
+ * markup, so what was stored is read back before the hash is recorded. A page whose save fails,
+ * throws or reads back differently is restored to what it held before.
  *
  * A page whose recorded hash is that of its template file is not looked at, so that a change made
  * in the editor survives until it is exported.
@@ -251,12 +259,18 @@ function fixwell_apply_page( array $template ) {
 	$snapshot = fixwell_snapshot_page( $id );
 	update_post_meta( $id, '_wp_page_template', 'elementor_header_footer' );
 	$document->set_is_built_with_elementor( true );
-	$saved = $document->save(
-		array(
-			'elements' => $template['content'],
-			'settings' => $template['settings'],
-		)
-	);
+	try {
+		$saved = $document->save(
+			array(
+				'elements' => $template['content'],
+				'settings' => $template['settings'],
+			)
+		);
+	} catch ( \Throwable $e ) {
+		// Some of the save may already be written.
+		fixwell_restore_page( $id, $snapshot );
+		WP_CLI::error( "saving {$template['file']} into the page failed: " . $e->getMessage() );
+	}
 	if ( true !== $saved ) {
 		fixwell_restore_page( $id, $snapshot );
 		WP_CLI::error( "saving the page '{$template['slug']}' failed; run as an administrator (--user)" );
@@ -376,7 +390,7 @@ function fixwell_apply_library( array $template ) {
  *
  * Before anything changes, every file must be readable JSON of the expected shape, every template
  * must have a page, and every element must be of a registered type (no Pro placeholders). A save
- * that then reads back differently stops the run: that page is restored and its hash is not
+ * that then fails or reads back differently stops the run: that page is restored and its hash is not
  * recorded, so the next run tries again; what the run had already applied stays.
  *
  * A template is applied to its page only when the file changed since it was last applied. A page
