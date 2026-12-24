@@ -40,8 +40,11 @@ foreach ( get_plugins() as $file => $data ) {
 }
 foreach ( wp_get_themes() as $slug => $theme ) {
     $fact( "theme.$slug.version", $theme->get( 'Version' ) );
-    $fact( "theme.$slug.status", get_stylesheet() === $slug ? 'active' : 'inactive' );
+    $status = get_template() === $slug ? 'parent' : 'inactive';
+    $fact( "theme.$slug.status", get_stylesheet() === $slug ? 'active' : $status );
 }
+$fact( 'stylesheet', get_stylesheet() );
+$fact( 'template', get_template() );
 foreach ( array( 'blog_public', 'permalink_structure', 'users_can_register', 'default_comment_status', 'show_on_front', 'page_on_front' ) as $option ) {
     $fact( "option.$option", get_option( $option ) );
 }
@@ -62,6 +65,9 @@ $fact( 'user_count', count( get_users() ) );
 
 $home = get_page_by_path( 'home' );
 $fact( 'home_id', $home ? $home->ID : 'none' );
+$advice = get_page_by_path( 'advice' );
+$fact( 'advice_id', $advice ? $advice->ID : 'none' );
+$fact( 'option.page_for_posts', get_option( 'page_for_posts' ) );
 
 global $wpdb;
 foreach ( array( 'post' => 'hello-world', 'page' => 'sample-page' ) as $type => $slug ) {
@@ -71,12 +77,14 @@ foreach ( array( 'post' => 'hello-world', 'page' => 'sample-page' ) as $type => 
 $fact( 'admin_login_exists', username_exists( 'admin' ) ? 'yes' : 'no' );
 $fact( 'administrators', count( get_users( array( 'role' => 'administrator' ) ) ) );
 
-$menu  = wp_get_nav_menu_object( 'primary' );
-$items = $menu ? wp_get_nav_menu_items( $menu->term_id ) : array();
-$fact( 'menu_items', count( $items ) );
-$fact( 'menu_titles', implode( ',', wp_list_pluck( $items, 'title' ) ) );
 $locations = get_nav_menu_locations();
-$fact( 'menu_in_header', $menu && ( $locations['menu-1'] ?? 0 ) === $menu->term_id ? 'yes' : 'no' );
+foreach ( array( 'primary' => 'menu-1', 'footer' => 'menu-2' ) as $name => $location ) {
+    $menu  = wp_get_nav_menu_object( $name );
+    $items = $menu ? wp_get_nav_menu_items( $menu->term_id ) : array();
+    $fact( "menu.$name.items", count( $items ) );
+    $fact( "menu.$name.titles", implode( ',', wp_list_pluck( $items, 'title' ) ) );
+    $fact( "menu.$name.assigned", $menu && ( $locations[ $location ] ?? 0 ) === $menu->term_id ? 'yes' : 'no' );
+}
 PHP
 }
 
@@ -99,19 +107,24 @@ for kind in plugin theme; do
         check "$kind $slug status" "$want_status" "$(fact "$kind.$slug.status")"
     done <"provision/${kind}s.txt"
 done
-check 'hello-elementor is the active theme' active "$(fact theme.hello-elementor.status)"
+check 'fixwell is the active theme' fixwell "$(fact stylesheet)"
+check 'its parent is hello-elementor' hello-elementor "$(fact template)"
+style_version="$(sed -n 's/^Version: *//p' wp-content/themes/fixwell/style.css 2>/dev/null)" || style_version=''
+check 'fixwell version is the one in style.css' "${style_version:-missing}" "$(fact theme.fixwell.version)"
 
 check 'search engines are discouraged' 0 "$(fact option.blog_public)"
 check 'permalink structure' '/%postname%/' "$(fact option.permalink_structure)"
 check 'registration is off' 0 "$(fact option.users_can_register)"
 check 'comments are closed by default' closed "$(fact option.default_comment_status)"
 
-for slug in home services about contact; do
+for slug in home services about advice contact; do
     if [[ "$(fact page_slugs)" == *" $slug "* ]]; then ok "page $slug is published"; else fail "page $slug is published"; fi
 done
 check 'front page shows a page' page "$(fact option.show_on_front)"
 home_id="$(fact home_id)"
 check 'front page is home' "${home_id:-missing}" "$(fact option.page_on_front)"
+advice_id="$(fact advice_id)"
+check 'posts page is advice' "${advice_id:-missing}" "$(fact option.page_for_posts)"
 
 check 'three published posts' 3 "$(fact post_count)"
 check 'no hello-world post' 0 "$(fact leftover.hello-world)"
@@ -122,8 +135,12 @@ done
 
 check 'no user named admin' no "$(fact admin_login_exists)"
 check 'exactly one administrator' 1 "$(fact administrators)"
-check 'primary menu has 4 items' 4 "$(fact menu_items)"
-check 'primary menu is in the header' yes "$(fact menu_in_header)"
+menu_order='Home,Services,About,Advice,Contact'
+for menu in primary footer; do
+    check "$menu menu has 5 items" 5 "$(fact "menu.$menu.items")"
+    check "$menu menu is in order" "$menu_order" "$(fact "menu.$menu.titles")"
+    check "$menu menu is in its location" yes "$(fact "menu.$menu.assigned")"
+done
 check 'published pages and posts are authored by fixwell-team' 0 "$(fact foreign_authored)"
 
 home_url="$(wp option get home)"
@@ -145,7 +162,7 @@ for path in "/?author=$admin_id" "/author/$admin_login/"; do
 done
 
 # Idempotency
-counts() { printf 'pages=%s posts=%s menu_items=%s users=%s' "$(fact page_count)" "$(fact post_count)" "$(fact menu_items)" "$(fact user_count)"; }
+counts() { printf 'pages=%s posts=%s menu_items=%s/%s users=%s' "$(fact page_count)" "$(fact post_count)" "$(fact menu.primary.items)" "$(fact menu.footer.items)" "$(fact user_count)"; }
 before="$(counts)"
 if output="$(provision 2>&1)"; then ok 'second run exits 0'; else fail 'second run exits 0'; printf '%s\n' "$output"; fi
 facts="$(collect)" || fail 'site facts can be read after the second run'
@@ -153,12 +170,16 @@ facts="$(collect)" || fail 'site facts can be read after the second run'
 if [[ -n "$(fact page_count)" ]]; then check 'second run creates nothing' "$before" "$(counts)"; else fail 'second run creates nothing'; fi
 
 # Partial menu: an item from the middle, so that re-adding it also has to restore the order.
-item="$(wp menu item list primary --fields=db_id,title --format=csv | awk -F, '$2 == "Services" { print $1 }')" || item=''
-if [[ -n "$item" ]] && wp menu item delete "$item" >/dev/null; then ok 'a menu item is removed'; else fail 'a menu item is removed'; fi
+for menu in primary footer; do
+    item="$(wp menu item list "$menu" --fields=db_id,title --format=csv | awk -F, '$2 == "Services" { print $1 }')" || item=''
+    if [[ -n "$item" ]] && wp menu item delete "$item" >/dev/null; then ok "a $menu menu item is removed"; else fail "a $menu menu item is removed"; fi
+done
 if output="$(provision 2>&1)"; then ok 'run after menu damage exits 0'; else fail 'run after menu damage exits 0'; printf '%s\n' "$output"; fi
 facts="$(collect)" || fail 'site facts can be read after the menu run'
-check 'menu is back to 4 items' 4 "$(fact menu_items)"
-check 'menu order is restored' 'Home,Services,About,Contact' "$(fact menu_titles)"
+for menu in primary footer; do
+    check "$menu menu is back to 5 items" 5 "$(fact "menu.$menu.items")"
+    check "$menu menu order is restored" "$menu_order" "$(fact "menu.$menu.titles")"
+done
 
 # Version drift
 drift_version=4.4.3
@@ -173,6 +194,19 @@ if output="$(provision 2>&1)"; then ok 'run after drift exits 0'; else fail 'run
 facts="$(collect)" || fail 'site facts can be read after the drift run'
 check 'drifted plugin is back to the pinned version' "$pinned_version" "$(fact plugin.elementor.version)"
 check 'drifted plugin is still active' active "$(fact plugin.elementor.status)"
+
+# Parent theme drift: the child must stay active while the parent is put back.
+parent_pin="$(awk '$1 == "hello-elementor" { print $2 }' provision/themes.txt)"
+if output="$(wp theme install hello-elementor --version=3.5.1 --force 2>&1)"; then
+    check 'parent drift is in place' 3.5.1 "$(wp theme get hello-elementor --field=version)"
+else
+    fail 'parent drift is in place'
+    printf '%s\n' "$output"
+fi
+if output="$(provision 2>&1)"; then ok 'run after parent drift exits 0'; else fail 'run after parent drift exits 0'; printf '%s\n' "$output"; fi
+facts="$(collect)" || fail 'site facts can be read after the parent drift run'
+check 'drifted parent theme is back to the pinned version' "$parent_pin" "$(fact theme.hello-elementor.version)"
+check 'fixwell is still the active theme' fixwell "$(fact stylesheet)"
 
 # Core drift: provisioning compares the version core reports, so changing that is enough.
 # shellcheck disable=SC2016 # sed must see the dollar signs

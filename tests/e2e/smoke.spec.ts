@@ -42,8 +42,10 @@ test('embedded view of a page shows the demo notice', async ({ page }) => {
 test('contact page shows the phone number and email address', async ({ page }) => {
   await page.goto('/contact/');
 
-  await expect(page.getByText('555-0100')).toBeVisible();
-  await expect(page.getByText('hello@example.com')).toBeVisible();
+  // The header and footer repeat both, so look at the page's own content.
+  const main = page.getByRole('main');
+  await expect(main.getByText('555-0100')).toBeVisible();
+  await expect(main.getByText('hello@example.com')).toBeVisible();
 });
 
 test('home page asks search engines not to index it', async ({ page }) => {
@@ -69,7 +71,7 @@ test('primary menu leads to the services page', async ({ page }) => {
   // Role queries skip hidden elements, so this matches whichever menu is on screen.
   const menu = page.getByRole('navigation', { name: /^(Main|Mobile) menu$/ });
 
-  for (const name of ['Home', 'Services', 'About', 'Contact']) {
+  for (const name of ['Home', 'Services', 'About', 'Advice', 'Contact']) {
     await expect(menu.getByRole('link', { name, exact: true })).toBeVisible();
   }
   await menu.getByRole('link', { name: 'Services', exact: true }).click();

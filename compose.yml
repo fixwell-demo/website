@@ -10,6 +10,7 @@ x-wp-db-env: &wp-db-env
 x-wp-volumes: &wp-volumes
   - wp_data:/var/www/html
   - ./wp-content/mu-plugins:/var/www/html/wp-content/mu-plugins:ro
+  - ./wp-content/themes/fixwell:/var/www/html/wp-content/themes/fixwell:ro
 
 services:
   db:
@@ -68,6 +69,7 @@ services:
     volumes:
       - wp_data:/var/www/html
       - ./wp-content/mu-plugins:/var/www/html/wp-content/mu-plugins:ro
+      - ./wp-content/themes/fixwell:/var/www/html/wp-content/themes/fixwell:ro
       - ./provision:/provision:ro
 
 volumes:

@@ -97,6 +97,10 @@ for kind in theme plugin; do
             wp "$kind" install "$slug" --version="$version" --force >/dev/null
         fi
         case "$status" in
+            parent)
+                # Installed at its pin for a child theme; never activated itself.
+                [[ "$kind" == theme ]] || die "status 'parent' is for themes only ($slug)"
+                ;;
             active)
                 wp "$kind" is-active "$slug" || wp "$kind" activate "$slug" >/dev/null
                 ;;
@@ -110,6 +114,8 @@ for kind in theme plugin; do
         esac
     done 3<"$dir/${kind}s.txt"
 done
+# The project's own theme, mounted from the repository.
+wp theme is-active fixwell || wp theme activate fixwell >/dev/null
 
 log 'remove default content'
 for leftover in post:hello-world:any page:sample-page:any page:privacy-policy:draft; do
@@ -173,44 +179,52 @@ if [[ -n "$owned" ]]; then
     wp post update "${owned_ids[@]}" --post_author="$author" --user="$WP_ADMIN_USER" >/dev/null
 fi
 
-log 'front page'
+log 'front page and posts page'
 home_id="$(post_id page home)"
 wp option update page_on_front "$home_id" >/dev/null
 wp option update show_on_front page >/dev/null
+wp option update page_for_posts "$(post_id page advice)" >/dev/null
 
-log 'primary menu'
-menus="$(wp menu list --fields=slug --format=csv)"
-if ! grep -qx primary <<<"$menus"; then
-    wp menu create primary >/dev/null
-fi
-# Every page is checked on its own, so a partly built menu is completed.
-items="$(wp menu item list primary --fields=object_id,db_id --format=csv)"
-page_ids=()
-while IFS=$'\t' read -r -u 3 slug title _ || [[ -n "$slug" ]]; do
-    id="$(post_id page "$slug")"
-    page_ids+=("$id")
-    if ! grep -q "^$id," <<<"$items"; then
-        wp menu item add-post primary "$id" --title="$title" >/dev/null
+# Every menu holds the seeded pages, in the order of pages.tsv.
+ensure_menu() { # menu name, theme location
+    local menus items current slug title id object_id item_id position
+    local page_ids=()
+    menus="$(wp menu list --fields=slug --format=csv)"
+    if ! grep -qx "$1" <<<"$menus"; then
+        wp menu create "$1" >/dev/null
     fi
-done 3<"$dir/content/pages.tsv"
+    # Every page is checked on its own, so a partly built menu is completed.
+    items="$(wp menu item list "$1" --fields=object_id,db_id --format=csv)"
+    while IFS=$'\t' read -r -u 3 slug title _ || [[ -n "$slug" ]]; do
+        id="$(post_id page "$slug")"
+        page_ids+=("$id")
+        if ! grep -q "^$id," <<<"$items"; then
+            wp menu item add-post "$1" "$id" --title="$title" >/dev/null
+        fi
+    done 3<"$dir/content/pages.tsv"
 
-# A re-added item lands at the end. Compare the order of our pages only, and write
-# menu_order directly: `menu item update --position` can misplace items after a deletion.
-items="$(wp menu item list primary --fields=object_id,db_id --format=csv)"
-current=''
-while IFS=, read -r object_id _; do
-    [[ " ${page_ids[*]} " != *" $object_id "* ]] || current+="$object_id "
-done <<<"$items"
-if [[ "$current" != "${page_ids[*]} " ]]; then
-    position=0
-    for id in "${page_ids[@]}"; do
-        position=$((position + 1))
-        item_id="$(awk -F, -v id="$id" '$1 == id { print $2; exit }' <<<"$items")"
-        wp post update "$item_id" --menu_order="$position" >/dev/null
-    done
-fi
+    # A re-added item lands at the end. Compare the order of our pages only, and write
+    # menu_order directly: `menu item update --position` can misplace items after a deletion.
+    items="$(wp menu item list "$1" --fields=object_id,db_id --format=csv)"
+    current=''
+    while IFS=, read -r object_id _; do
+        [[ " ${page_ids[*]} " != *" $object_id "* ]] || current+="$object_id "
+    done <<<"$items"
+    if [[ "$current" != "${page_ids[*]} " ]]; then
+        position=0
+        for id in "${page_ids[@]}"; do
+            position=$((position + 1))
+            item_id="$(awk -F, -v id="$id" '$1 == id { print $2; exit }' <<<"$items")"
+            wp post update "$item_id" --menu_order="$position" >/dev/null
+        done
+    fi
 
-# menu-1 is the header location of Hello Elementor.
-locations="$(wp menu location list --format=csv)"
-grep -q '^menu-1,' <<<"$locations" || die 'the active theme has no menu-1 location'
-wp menu location assign primary menu-1 >/dev/null
+    locations="$(wp menu location list --format=csv)"
+    grep -q "^$2," <<<"$locations" || die "the active theme has no $2 location"
+    wp menu location assign "$1" "$2" >/dev/null
+}
+
+log 'menus'
+# The header and footer locations are registered by Hello Elementor.
+ensure_menu primary menu-1
+ensure_menu footer menu-2
