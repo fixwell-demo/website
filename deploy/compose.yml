@@ -30,7 +30,10 @@ services:
     volumes:
       - uploads:/var/www/html/wp-content/uploads
     healthcheck:
-      test: ["CMD", "/opt/fixwell/deploy/healthcheck.sh"]
+      # A check starts with the container's configured environment, administrator variables
+      # included: env drops them before the script runs.
+      test: ["CMD", "env", "-u", "WP_ADMIN_USER", "-u", "WP_ADMIN_PASSWORD", "-u", "WP_ADMIN_EMAIL",
+        "/opt/fixwell/deploy/healthcheck.sh"]
       interval: 5s
       # Room for a busy moment: Traefik drops the site while it is unhealthy.
       timeout: 10s

@@ -3,6 +3,9 @@
 # The site container may keep running; until the run ends it is not installed and turns unhealthy.
 set -euo pipefail
 
+# shellcheck source=deploy/lock.sh
+. "${0%/*}/lock.sh"
+
 wp() { command wp --url="$WP_HOME" --path=/var/www/html "$@"; }
 
 # One run of every step. A failed step never skips provisioning: the site must come back up.
@@ -14,14 +17,16 @@ attempt() {
     wp db reset --yes || failed='emptying the database'
     echo 'reset: emptying uploads'
     # A request served meanwhile can write into a directory being removed: once more, then go on.
-    local uploads=/var/www/html/wp-content/uploads
-    find "$uploads" -mindepth 1 -delete || find "$uploads" -mindepth 1 -delete ||
+    local empty=(find /var/www/html/wp-content/uploads -mindepth 1 ! -path "$lock_file" -delete)
+    "${empty[@]}" || "${empty[@]}" ||
         echo 'reset: warning: uploads were not completely emptied' >&2
     FIXWELL_IMMUTABLE=1 bash /opt/fixwell/provision/provision.sh || failed='provisioning'
     wp core is-installed || failed="${failed:-the installation check}"
     [[ -z "$failed" ]]
 }
 
+# Held from before anything is dropped until the script ends.
+take_provision_lock reset
 if ! attempt; then
     echo "reset: $failed failed; trying once more" >&2
     if ! attempt; then

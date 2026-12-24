@@ -3,6 +3,9 @@
 # Apache serves anything. Any other command runs as given.
 set -euo pipefail
 
+# shellcheck source=deploy/lock.sh
+. "${0%/*}/lock.sh"
+
 require_environment() {
     local name missing=()
     for name in WP_HOME WORDPRESS_DB_HOST WORDPRESS_DB_NAME WORDPRESS_DB_USER WORDPRESS_DB_PASSWORD \
@@ -25,8 +28,13 @@ require_environment() {
 case "${1:-}" in
     apache2-foreground)
         require_environment
+        # Before the state of the site is looked at: a reset may be half-way through.
+        take_provision_lock entrypoint
         FIXWELL_IMMUTABLE=1 bash /opt/fixwell/provision/provision.sh
-        # Only provisioning needs them: PHP serving requests must not hold them.
+        # Apache must not inherit the lock.
+        exec 9>&-
+        # Keeps them out of the environment of Apache and PHP. The container's configuration still
+        # holds them, so anything else started in it gets them; the health check drops them itself.
         unset WP_ADMIN_USER WP_ADMIN_PASSWORD WP_ADMIN_EMAIL
         ;;
     # Checked before the reset drops anything.

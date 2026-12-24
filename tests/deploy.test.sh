@@ -251,6 +251,13 @@ check 'db: every process is uid 999, without capabilities or new privileges' \
 environment="$(in_site sh -c 'tr "\000" "\n" </proc/1/environ' | cut -d= -f1)"
 assert 'website: the environment of Apache is readable' grep -qx WORDPRESS_DB_NAME <<<"$environment"
 refute 'website: Apache does not hold the administrator variables' grep -q '^WP_ADMIN_' <<<"$environment"
+# The health check as configured, with a curl that reports what it is handed.
+mapfile -t probe < <(docker inspect --format '{{json .Config.Healthcheck.Test}}' "$web" | jq -r '.[1:][]')
+# shellcheck disable=SC2016 # expanded inside the container
+check 'website: the health check works without the administrator variables' 'admin=0' "$(in_site bash -c '
+    curl() { echo "admin=$(env | grep -c "^WP_ADMIN_")" >&2; command curl "$@"; }
+    export -f curl
+    "$@"' _ "${probe[@]}" 2>&1)"
 check 'website: root file system is read-only' true "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$web")"
 assert 'website: plugins cannot be written' grep -q 'Read-only file system' \
     <<<"$(in_site touch /var/www/html/wp-content/plugins/probe 2>&1 || true)"
@@ -377,6 +384,9 @@ fi
 assert 'repair: the message names the server command' grep -q 'docker compose run --rm -T reset' <<<"$output"
 wp user delete intruder --yes >/dev/null 2>&1 || true
 
+marker_posts() { wp post list --post_type=post --post_name__in=deploy-marker --post_status=any --format=count; }
+new_marker() { wp post create --post_type=post --post_status=publish --post_title='Marker' --post_name=deploy-marker --porcelain; }
+
 # wp-config fails closed by itself too, when something starts Apache without the entrypoint.
 guard="$(dc run -d --no-deps -e WORDPRESS_AUTH_KEY=too-short --entrypoint apache2-foreground website 2>/dev/null | tail -1)"
 code=000
@@ -424,7 +434,6 @@ assert 'restart: provisioning changed nothing in Elementor' grep -q 'elementor: 
 marker="$(wp post create --post_type=post --post_status=publish --post_title='Marker' --post_name=deploy-marker --porcelain)" || true
 in_site touch /var/www/html/wp-content/uploads/deploy-marker.txt || true
 assert 'reset: the marker post exists' test -n "$marker"
-marker_posts() { wp post list --post_type=post --post_name__in=deploy-marker --post_status=any --format=count; }
 refute 'reset: refuses to start without a salt' dc run --rm -T -e WORDPRESS_AUTH_KEY= reset
 check 'reset: a refused run dropped nothing' 1 "$(marker_posts)"
 begin=$SECONDS
@@ -435,6 +444,7 @@ else
     printf '%s\n' "$output" | mask
 fi
 reset_log="$output"
+refute 'reset: an idle site holds no provisioning lock' grep -q 'waiting for the provisioning lock' <<<"$output"
 check 'reset: the marker post is gone' 0 "$(marker_posts)"
 refute 'reset: the marker file is gone' in_site test -e /var/www/html/wp-content/uploads/deploy-marker.txt
 assert 'reset: the site is healthy' wait_healthy "$web"
@@ -465,6 +475,115 @@ assert 'reset: it names the step' grep -q 'reset: error: .*provisioning' <<<"$ou
 reset_log+="$output"
 dc run --rm -T reset >/dev/null 2>&1 || true
 assert 'reset: the next reset restores the site' wait_healthy "$web"
+
+# --- one provisioning run at a time ---
+lock=/var/www/html/wp-content/uploads/.fixwell-provision.lock
+wait_until() { # command...
+    local deadline=$((SECONDS + 60))
+    until "$@" >/dev/null 2>&1; do
+        ((SECONDS < deadline)) || return 1
+        sleep 1
+    done
+}
+slugs() { wp post list --post_type=page,post --post_status=any --field=post_name | sort | paste -sd ' ' -; }
+seeded_slugs="$(slugs)"
+seeded_count="$(count_posts)"
+seeded_once() { # description
+    local menu
+    assert "$1: the site is healthy" wait_healthy "$web"
+    check "$1: every page and post exactly once" "$seeded_slugs" "$(slugs)"
+    for menu in primary footer; do
+        check "$1: the $menu menu has five items" 5 "$(wp menu item list "$menu" --format=count)"
+    done
+    check "$1: nothing seeded twice" "$seeded_count" "$(count_posts)"
+    administrator_is_configured "$1"
+}
+assert 'lock: the file is still there after the resets' in_site test -f "$lock"
+check 'lock: it cannot be fetched' 403 "$(status_of "$site/wp-content/uploads/.fixwell-provision.lock")"
+inode="$(in_site stat -c %i "$lock" 2>/dev/null)" || true
+
+# Held by someone else: visitors and the health check carry on, a reset gives up without a change.
+new_marker >/dev/null || true
+in_site flock "$lock" sleep 30 &
+holder=$!
+assert 'lock: it can be held' wait_until in_site bash -c '! flock -n "$1" true' _ "$lock"
+check 'lock held: / answers 200' 200 "$(status_of "$site/")"
+assert 'lock held: the health check passes' in_site /opt/fixwell/deploy/healthcheck.sh
+if output="$(dc run --rm -T -e FIXWELL_LOCK_WAIT=2 reset 2>&1)"; then
+    fail 'lock held: a reset gives up when the wait runs out'
+else
+    ok 'lock held: a reset gives up when the wait runs out'
+fi
+reset_log+="$output"
+assert 'lock held: the error names the lock' grep -qF "error: the provisioning lock $lock was still held" <<<"$output"
+check 'lock held: the refused reset changed nothing' 1 "$(marker_posts)"
+wait "$holder" || true
+
+# A reset that is slow just after it emptied the database, and a restart of the site meanwhile.
+# shellcheck disable=SC2016 # expanded inside the container
+injected 'bash() {
+    echo "test: holding"
+    sleep 30
+    echo "test: tables=$(command wp --url="$WP_HOME" --path=/var/www/html db query "SHOW TABLES" --skip-column-names | wc -l)"
+    command bash "$@"
+}
+export -f bash' >"$tmp/reset.out" &
+reset_pid=$!
+assert 'reset first: the reset is under way' wait_until grep -q 'test: holding' "$tmp/reset.out"
+since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+dc restart website >/dev/null 2>&1 || true
+if wait "$reset_pid"; then ok 'reset first: the reset exits 0'; else fail 'reset first: the reset exits 0'; fi
+reset_log+="$(cat "$tmp/reset.out")"
+assert 'reset first: the restarted site left the database alone meanwhile' grep -qx 'test: tables=0' "$tmp/reset.out"
+assert 'reset first: the restarted site waited for the lock' grep -q 'entrypoint: waiting for the provisioning lock' \
+    <<<"$(docker logs --since "$since" "$web" 2>&1)"
+seeded_once 'reset first'
+
+# The other way round: a slow start of the site (a second container of the same service, on the
+# same volume and database), and a reset meanwhile.
+new_marker >/dev/null || true
+# shellcheck disable=SC2016 # expanded inside the container
+starter="$(dc run -d --no-deps --entrypoint bash website -c 'bash() {
+    echo "test: holding"
+    sleep 30
+    echo "test: marker=$(command wp --url="$WP_HOME" --path=/var/www/html post list --post_type=post --post_name__in=deploy-marker --post_status=any --format=count)"
+    command bash "$@"
+}
+export -f bash
+exec /opt/fixwell/deploy/entrypoint.sh apache2-foreground' 2>/dev/null | tail -1)"
+starter_says() { grep -q "$1" <<<"$(docker logs "$starter" 2>&1)"; }
+assert 'start first: the start is under way' wait_until starter_says 'test: holding'
+if output="$(dc run --rm -T reset 2>&1)"; then ok 'start first: the reset exits 0'; else fail 'start first: the reset exits 0'; fi
+reset_log+="$output"
+assert 'start first: the reset left the database alone meanwhile' starter_says '^test: marker=1$'
+assert 'start first: the reset waited for the lock' grep -q 'reset: waiting for the provisioning lock' <<<"$output"
+logs_are_clean 'logs of the second starter' "$(docker logs "$starter" 2>&1)"
+docker rm -f "$starter" >/dev/null || true
+check 'start first: the marker post is gone' 0 "$(marker_posts)"
+seeded_once 'start first'
+
+# Both at the same moment, as after a reboot at the time of the nightly reset.
+for order in 'reset, restart' 'restart, reset'; do
+    if [[ "$order" == reset* ]]; then
+        dc run --rm -T reset >"$tmp/reset.out" 2>&1 &
+        reset_pid=$!
+        dc restart website >/dev/null 2>&1 &
+        restart_pid=$!
+    else
+        dc restart website >/dev/null 2>&1 &
+        restart_pid=$!
+        dc run --rm -T reset >"$tmp/reset.out" 2>&1 &
+        reset_pid=$!
+    fi
+    if wait "$reset_pid"; then ok "at once ($order): the reset exits 0"; else
+        fail "at once ($order): the reset exits 0"
+        mask <"$tmp/reset.out"
+    fi
+    assert "at once ($order): the restart succeeds" wait "$restart_pid"
+    reset_log+="$(cat "$tmp/reset.out")"
+    seeded_once "at once ($order)"
+done
+check 'lock: the resets kept the same file' "$inode" "$(in_site stat -c %i "$lock" 2>/dev/null)"
 
 # --- the browser suite against the image ---
 if WP_HOME="$site" npx playwright test; then

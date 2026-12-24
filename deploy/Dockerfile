@@ -51,7 +51,7 @@ COPY --from=wpcli /usr/local/bin/wp /usr/local/bin/wp
 COPY deploy/apache.conf /etc/apache2/sites-enabled/000-default.conf
 COPY --from=site /srv/site /var/www/html
 COPY provision /opt/fixwell/provision
-COPY deploy/entrypoint.sh deploy/reset.sh deploy/healthcheck.sh /opt/fixwell/deploy/
+COPY deploy/entrypoint.sh deploy/reset.sh deploy/healthcheck.sh deploy/lock.sh /opt/fixwell/deploy/
 # Code belongs to root and is read-only for www-data. A new named volume takes the owner of
 # uploads from here.
 RUN chown -R root:root /var/www/html /opt/fixwell \
