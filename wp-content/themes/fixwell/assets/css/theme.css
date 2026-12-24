@@ -308,6 +308,12 @@ a:active {
 	margin-bottom: 2rem;
 }
 
+/* Elementor pages lay out their own full-width sections. */
+.site-main.site-main--elementor {
+	max-width: none;
+	padding: 0;
+}
+
 .page-header h1 {
 	margin-block: 0 0.5rem;
 }

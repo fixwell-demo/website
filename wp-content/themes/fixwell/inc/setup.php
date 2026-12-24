@@ -32,5 +32,22 @@ function excerpt_more() {
 }
 add_filter( 'excerpt_more', __NAMESPACE__ . '\excerpt_more' );
 
+/**
+ * Opens the main landmark, which Elementor's Full Width template does not print.
+ * The id is the target of the skip link.
+ */
+function open_elementor_main() {
+	echo '<main id="content" class="site-main site-main--elementor">';
+}
+add_action( 'elementor/page_templates/header-footer/before_content', __NAMESPACE__ . '\open_elementor_main' );
+
+/**
+ * Closes the main landmark.
+ */
+function close_elementor_main() {
+	echo '</main>';
+}
+add_action( 'elementor/page_templates/header-footer/after_content', __NAMESPACE__ . '\close_elementor_main' );
+
 // No page may request anything from another host, so Elementor must not load Google Fonts.
 add_filter( 'elementor/frontend/print_google_fonts', '__return_false' );
