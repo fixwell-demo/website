@@ -12,8 +12,11 @@ A push to `main` runs the CI workflow (`.github/workflows/ci.yml`):
 1. `lint`, `test` and `audit`, as on a pull request.
 2. `build` builds the image from `deploy/Dockerfile`, with the versions in `provision/*.txt`, starts
    it with `deploy/compose.yml` and `deploy/compose.ci.yml`, and tests it (`tests/deploy.test.sh`).
-   On `main` it then pushes it to `ghcr.io/fixwell-demo/website`, tagged with the commit SHA.
-3. `deploy` sends `deploy/compose.yml` to the server over SSH, with a key that can only deploy this
+   On `main` it then saves the tested image as a workflow artifact, kept for one day.
+3. On `main`, `publish` loads that image and pushes it to `ghcr.io/fixwell-demo/website`, tagged
+   with the commit SHA. It is the only job that can write to the registry, and it runs no code from
+   the repository.
+4. `deploy` sends `deploy/compose.yml` to the server over SSH, with a key that can only deploy this
    project. The server checks the file against its policy, pulls the image, starts it and waits for
    the health check. On failure it puts the previous version back.
 
@@ -32,8 +35,15 @@ volumes and a few `tmpfs` directories are writable.
 
 At start the `website` container checks its variables, provisions the site and only then starts
 Apache, so a passing health check also means the site is provisioned. The administrator's login,
-password and email are dropped from the environment before Apache starts. An installation that a
-stop left half-done is removed and done again.
+password and email are dropped from the environment before Apache starts, and by the health check
+before it runs. An installation that a stop left half-done is removed and done again; when the
+database cannot be read to decide that, the start stops and nothing is changed.
+
+Only one provisioning run works on the database at a time. The `website` start and the `reset`
+service take the same lock, a file in the `uploads` volume, before they look at the site. A run that
+finds it held says so in its log and waits, for at most 300 seconds; then it exits with an error
+that names the file. The lock ends with the run that holds it, also when that run is killed. Page
+views and the health check never wait for it.
 
 The `db` service has no `root` account reachable over the network. `root` gets a random password at
 initialisation that is neither logged nor kept. Before MariaDB starts, its entrypoint in
@@ -48,7 +58,7 @@ The web server (`deploy/apache.conf`):
 
 - refuses `xmlrpc.php`, `wp-admin/install.php` and `wp-admin/setup-config.php`
 - refuses PHP, PHTML and PHAR files under `wp-content/uploads`
-- refuses `readme`, `license` and `changelog` files
+- refuses `readme`, `license` and `changelog` files, and dot-files
 - has directory listings, TRACE, keep-alive and `.htaccess` overrides off
 
 Plugins and themes cannot be installed or updated on the server. A new version is a change to
@@ -114,7 +124,8 @@ the existing administrator is not the configured one.
 ## First deploy
 
 1. Write the `.env` file, as above.
-2. Push to `main`, or re-run the workflow there. `build` pushes the first image; `deploy` is skipped.
+2. Push to `main`, or re-run the workflow there. `publish` pushes the first image; `deploy` is
+   skipped.
 3. Make the package public. Packages in an organisation start private and the server pulls without
    credentials. In the organisation's Packages, open `website`, then Package settings, and change
    the visibility to public. This is needed once.
@@ -126,7 +137,8 @@ the existing administrator is not the configured one.
 
 At 03:00 UTC the server runs the `reset` service. It empties the database and `uploads` and
 provisions again, so changes made on the server are lost. The site answers with errors while it
-runs. A failed step does not stop the provisioning that follows, and the whole sequence is tried a
+runs. It first waits for the provisioning lock if the site is starting, and a `website` start waits
+for the reset in the same way. A failed step does not stop the provisioning that follows, and the whole sequence is tried a
 second time; the service exits non-zero, naming the step, only if the second try fails too.
 
 To run it by hand, as root in `/opt/fixwell/website`:
@@ -147,7 +159,7 @@ a small server's core is likely to be slower. The deploy waits 180 seconds.
 `make test-image` builds the image, starts the production Compose file as the project
 `website-deploy` on `http://localhost:8090`, checks it and removes it with its data. Further
 `website-deploy-*` projects check an unfilled `.env`, an interrupted database initialisation and the
-https settings. It takes about eight minutes and needs Docker with Compose, GNU Make, Node 22+,
+https settings. It takes about twelve minutes and needs Docker with Compose, GNU Make, Node 22+,
 `jq`, `curl`, `openssl`, a free port 8090, and the test dependencies (`make deps`).
 
 ## If a deploy fails
