@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help env deps up provision down reset wp export-templates lint test image test-image
+.PHONY: help env deps up provision down reset wp export-templates lint test test-php image test-image
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-17s %s\n", $$1, $$2}'
@@ -16,10 +16,16 @@ node_modules/.installed: package.json package-lock.json
 	npm ci
 	@touch $@
 
+PLUGIN_DIR := wp-content/plugins/fixwell-connect
+
+$(PLUGIN_DIR)/vendor/.installed: $(PLUGIN_DIR)/composer.json $(PLUGIN_DIR)/composer.lock
+	composer install --working-dir=$(PLUGIN_DIR) --no-interaction --no-progress
+	@touch $@
+
 # CI adds --with-deps, which installs the browser's system packages.
 PLAYWRIGHT_INSTALL_ARGS ?=
 
-deps: vendor/.installed node_modules/.installed ## Install the development tools
+deps: vendor/.installed node_modules/.installed $(PLUGIN_DIR)/vendor/.installed ## Install the development tools
 	npx playwright install $(PLAYWRIGHT_INSTALL_ARGS) chromium
 
 up: env ## Start WordPress and the database
@@ -56,10 +62,15 @@ lint: env vendor/.installed ## Check the PHP, the shell scripts and the Compose 
 		koalaman/shellcheck:v0.12.0 bin/*.sh provision/*.sh tests/*.sh deploy/*.sh
 	docker compose config -q
 
+test-php: $(PLUGIN_DIR)/vendor/.installed ## Run the plugin's PHP tests
+	cd $(PLUGIN_DIR) && vendor/bin/phpunit
+
 test: deps ## Run all checks
 	$(MAKE) lint
 	tests/make-env.test.sh
 	node --test tests/showcase.test.mjs
+	$(MAKE) test-php
+	node --test tests/contracts.test.mjs
 	$(MAKE) up
 	$(MAKE) provision
 	tests/provision.test.sh
