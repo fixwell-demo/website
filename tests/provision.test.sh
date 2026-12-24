@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Asserts the provisioned state of the running stack, then that provisioning is
-# idempotent and repairs a drifted plugin version. Needs `make up && make provision`.
+# idempotent and repairs drift (versions, address, admin account, menu). Needs `make up && make provision`.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -129,12 +129,9 @@ check 'published pages and posts are authored by fixwell-team' 0 "$(fact foreign
 home_url="$(wp option get home)"
 admin_login="$(wp user list --role=administrator --field=user_login)"
 users_json="$(curl --silent --show-error --fail --location "$home_url/wp-json/wp/v2/users")" || users_json=''
-# The author's presence shows that the route answered, so that an error page cannot pass.
-if [[ -n "$admin_login" && "$users_json" == *fixwell-team* && "$users_json" != *"$admin_login"* ]]; then
-    ok 'anonymous REST users route does not list the administrator'
-else
-    fail 'anonymous REST users route does not list the administrator'
-fi
+# The route lists every user who owns published content: only the content author may be there.
+user_slugs="$(grep -o '"slug":"[^"]*"' <<<"$users_json" | sort -u | paste -sd ' ' -)" || user_slugs=''
+check 'anonymous REST users route lists only the content author' '"slug":"fixwell-team"' "$user_slugs"
 # An archive answers by ID even with nothing published, so its name must not be the login either.
 admin_id="$(wp user get "$admin_login" --field=ID)"
 for path in "/?author=$admin_id" "/author/$admin_login/"; do
@@ -177,6 +174,16 @@ facts="$(collect)" || fail 'site facts can be read after the drift run'
 check 'drifted plugin is back to the pinned version' "$pinned_version" "$(fact plugin.elementor.version)"
 check 'drifted plugin is still active' active "$(fact plugin.elementor.status)"
 
+# Core drift: provisioning compares the version core reports, so changing that is enough.
+# shellcheck disable=SC2016 # sed must see the dollar signs
+if wpcli sed -i 's/^\$wp_version = .*/$wp_version = '"'7.1.5'"';/' wp-includes/version.php && [[ "$(wp core version)" == 7.1.5 ]]; then
+    ok 'core drift is in place'
+else
+    fail 'core drift is in place'
+fi
+if output="$(provision 2>&1)"; then ok 'run after core drift exits 0'; else fail 'run after core drift exits 0'; printf '%s\n' "$output"; fi
+check 'core is back to the pinned version' "${core_pin:-missing}" "$(wp core version)"
+
 # Site address drift
 want_home="$(wpcli printenv WP_HOME)"
 if wp option update home http://localhost:9999 >/dev/null && wp option update siteurl http://localhost:9999 >/dev/null; then
@@ -209,6 +216,8 @@ facts="$(collect)" || fail 'site facts can be read after the author run'
 check 'seeded page is back to fixwell-team' 0 "$(fact foreign_authored)"
 
 # An administrator that provisioning did not create
+# Left behind, it would make every later provisioning run fail.
+trap 'wp user delete intruder --yes >/dev/null 2>&1 || true' EXIT
 if wp user create intruder intruder@example.com --role=administrator --porcelain >/dev/null; then
     ok 'a second administrator is in place'
 else
@@ -217,6 +226,7 @@ fi
 if output="$(provision 2>&1)"; then fail 'run with a second administrator exits non-zero'; else ok 'run with a second administrator exits non-zero'; fi
 if [[ "$output" == *intruder* ]]; then ok 'the error names the unexpected administrator'; else fail 'the error names the unexpected administrator'; printf '%s\n' "$output"; fi
 if wp user delete intruder --yes >/dev/null; then ok 'the second administrator is removed'; else fail 'the second administrator is removed'; fi
+trap - EXIT
 if output="$(provision 2>&1)"; then ok 'run after removing it exits 0'; else fail 'run after removing it exits 0'; printf '%s\n' "$output"; fi
 
 if ((failures > 0)); then

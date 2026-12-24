@@ -61,8 +61,9 @@ core_pin="$(awk '!/^[[:space:]]*#/ && NF { print $1; exit }' "$dir/core.txt")"
 if [[ "$(wp core version)" != "$core_pin" ]]; then
     # --force also allows a downgrade.
     wp core update --version="$core_pin" --force >/dev/null
-    wp core update-db >/dev/null
 fi
+# On every run: an update interrupted before this step would otherwise never finish.
+wp core update-db >/dev/null
 
 log 'site address'
 for option in home siteurl; do

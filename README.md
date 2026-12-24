@@ -38,7 +38,9 @@ its source and tests are.
 Start it with `make up provision`, then open http://localhost:8080. `make up` creates
 `.env` with random secrets if there is none, and starts WordPress and MariaDB. `make provision`
 installs WordPress, the pinned theme and plugins, and seeds the fictional pages and posts.
-Running `make provision` again is safe: it leaves what is already in place as it is.
+Running `make provision` again creates nothing twice. Each run enforces the pinned versions,
+the site address, and the admin password and email from `.env`; it moves published content
+to the `fixwell-team` author, and it stops if there is an administrator other than the configured one.
 
 Run every check with `make test`. It runs lint, the `.env` generator and showcase tests,
 then starts the stack, provisions it, runs the provisioning test and the Playwright smoke tests.
