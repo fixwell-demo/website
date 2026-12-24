@@ -49,15 +49,27 @@ done
 
 # A start stopped inside the install leaves tables without an installed site, or a site without an
 # administrator, and no later run could complete either. Nothing in such a database is worth keeping.
-if [[ "$immutable" == 1 && -n "$(wp db query 'SHOW TABLES' --skip-column-names)" ]]; then
-    state=0
-    wp core is-installed || state=$?
-    administrators=''
-    ((state != 0)) || administrators="$(wp user list --role=administrator --field=user_login)"
-    if ((state <= 1)) && [[ -z "$administrators" ]]; then
-        log 'incomplete installation: starting it again'
-        # Not `db clean`: that loads WordPress, which cannot start on a half-installed database.
-        wp db reset --yes >/dev/null
+# Only an answer from the database may lead to the reset. Not `wp core is-installed` or `wp user
+# list`: WordPress reports "no" and "none" for a query that failed.
+ask() { wp db query "$1" --skip-column-names || die 'cannot read the database; nothing was changed'; }
+if [[ "$immutable" == 1 ]]; then
+    tables="$(ask 'SHOW TABLES')"
+    if [[ -n "$tables" ]]; then
+        complete=1
+        for table in wp_options wp_users wp_usermeta; do
+            grep -qx "$table" <<<"$tables" || complete=0
+        done
+        if ((complete)); then
+            siteurls="$(ask "SELECT COUNT(*) FROM wp_options WHERE option_name = 'siteurl'")"
+            administrators="$(ask "SELECT COUNT(*) FROM wp_users u JOIN wp_usermeta m ON m.user_id = u.ID
+                WHERE m.meta_key = 'wp_capabilities' AND m.meta_value LIKE '%\"administrator\"%'")"
+            ((siteurls > 0 && administrators > 0)) || complete=0
+        fi
+        if ((!complete)); then
+            log 'incomplete installation: starting it again'
+            # Not `db clean`: that loads WordPress, which cannot start on a half-installed database.
+            wp db reset --yes >/dev/null
+        fi
     fi
 fi
 

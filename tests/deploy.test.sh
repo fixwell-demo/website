@@ -384,8 +384,41 @@ fi
 assert 'repair: the message names the server command' grep -q 'docker compose run --rm -T reset' <<<"$output"
 wp user delete intruder --yes >/dev/null 2>&1 || true
 
+# A database that fails while the state of the site is decided must not lead to a reset.
 marker_posts() { wp post list --post_type=post --post_name__in=deploy-marker --post_status=any --format=count; }
 new_marker() { wp post create --post_type=post --post_status=publish --post_title='Marker' --post_name=deploy-marker --porcelain; }
+# Provisioning with a shell function in place of `command`, through which the script calls WP-CLI.
+provision_with() { # function definition
+    in_site bash -c "rm -f /tmp/db-gone; $1; export -f command; FIXWELL_IMMUTABLE=1 bash /opt/fixwell/provision/provision.sh" 2>&1
+}
+kept="$(new_marker)" || true
+check 'unreachable: the marker post exists' 1 "$(marker_posts)"
+# Gone right after the list of tables was read.
+# shellcheck disable=SC2016 # expanded inside the container
+if output="$(provision_with 'command() {
+    if [[ -e /tmp/db-gone ]]; then WORDPRESS_DB_HOST=127.0.0.1:1 builtin command "$@"; return; fi
+    builtin command "$@" || return
+    [[ "$*" != *"SHOW TABLES"* ]] || : >/tmp/db-gone
+}')"; then
+    fail 'unreachable: provisioning stops'
+else
+    ok 'unreachable: provisioning stops'
+fi
+assert 'unreachable: the message says nothing was changed' grep -q 'cannot read the database; nothing was changed' <<<"$output"
+check 'unreachable: nothing was reset' 1 "$(marker_posts)"
+# WordPress swallows a failed query: "not installed", and no users, while the database has both.
+# shellcheck disable=SC2016 # expanded inside the container
+output="$(provision_with 'command() {
+    case "$*" in
+        *"core is-installed"*) return 1 ;;
+        *"user list"*) return 0 ;;
+    esac
+    builtin command "$@"
+}')" || true
+refute 'swallowed error: the installation is not called incomplete' grep -q 'incomplete installation' <<<"$output"
+check 'swallowed error: nothing was reset' 1 "$(marker_posts)"
+in_site rm -f /tmp/db-gone
+wp post delete "$kept" --force >/dev/null || true
 
 # wp-config fails closed by itself too, when something starts Apache without the entrypoint.
 guard="$(dc run -d --no-deps -e WORDPRESS_AUTH_KEY=too-short --entrypoint apache2-foreground website 2>/dev/null | tail -1)"
