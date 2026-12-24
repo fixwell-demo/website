@@ -31,6 +31,14 @@ for (const { path, heading, level } of pages) {
   });
 }
 
+test('embedded view of a page shows the demo notice', async ({ page }) => {
+  await page.goto('/services/embed/');
+
+  await expect(page.getByRole('note', { name: 'Demo notice' })).toHaveText(
+    'Fictional company, demo data',
+  );
+});
+
 test('contact page shows the phone number and email address', async ({ page }) => {
   await page.goto('/contact/');
 

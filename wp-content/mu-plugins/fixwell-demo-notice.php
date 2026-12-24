@@ -49,6 +49,8 @@ function fixwell_print_demo_notice_fallback() {
 	}
 }
 add_action( 'wp_footer', 'fixwell_print_demo_notice_fallback' );
+// The embed template (/page/embed/) fires neither wp_body_open nor wp_footer.
+add_action( 'embed_footer', 'fixwell_print_demo_notice' );
 
 /**
  * Adds the no-index response header.

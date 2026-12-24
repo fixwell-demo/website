@@ -55,4 +55,4 @@ test: deps ## Run all checks
 	$(MAKE) up
 	$(MAKE) provision
 	tests/provision.test.sh
-	npx playwright test
+	WP_HOME="$$(sed -n 's/^WP_HOME=//p' .env)" npx playwright test
