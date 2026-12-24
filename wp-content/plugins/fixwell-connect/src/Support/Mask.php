@@ -12,8 +12,8 @@ namespace Fixwell\Connect\Support;
 use Fixwell\Connect\Inquiry\Inquiry;
 
 /**
- * Shortens values for runs and logs. An empty value stays empty; a value too short to be partly
- * hidden becomes `***`.
+ * Shortens values for runs and logs, which other people read: no free text a visitor wrote gets
+ * through. An empty value stays empty; a value too short to be partly hidden becomes `***`.
  */
 final class Mask {
 
@@ -32,7 +32,7 @@ final class Mask {
 	}
 
 	/**
-	 * First letter, `***@` and the domain.
+	 * First letter and `***@***`: the domain is the visitor's own text, so none of it is shown.
 	 *
 	 * @param string $value E-mail address.
 	 */
@@ -45,7 +45,7 @@ final class Mask {
 		$local = substr( $value, 0, $at );
 		$first = mb_strlen( $local, 'UTF-8' ) > 1 ? mb_substr( $local, 0, 1, 'UTF-8' ) : '';
 
-		return self::guard( $value, $first . self::HIDDEN . substr( $value, $at ) );
+		return self::guard( $value, $first . self::HIDDEN . '@' . self::HIDDEN );
 	}
 
 	/**
@@ -60,16 +60,18 @@ final class Mask {
 	}
 
 	/**
-	 * The first 40 characters, on one line, and `…`. A shorter message loses at least its last
-	 * character.
+	 * The length only. Runs are public, so no visitor-written text goes into them.
 	 *
 	 * @param string $value Message.
 	 */
 	public static function message( string $value ): string {
-		$line = self::one_line( $value );
-		$keep = min( 40, mb_strlen( $line, 'UTF-8' ) - 1 );
+		if ( '' === $value ) {
+			return '';
+		}
 
-		return self::guard( $value, $keep > 0 ? mb_substr( $line, 0, $keep, 'UTF-8' ) . '…' : self::HIDDEN );
+		$length = mb_strlen( $value, 'UTF-8' );
+
+		return 1 === $length ? '1 character' : $length . ' characters';
 	}
 
 	/**
