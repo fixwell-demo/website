@@ -1,0 +1,74 @@
+name: fixwell-website
+
+# Shared by WordPress and WP-CLI: wp-config.php reads these from the environment.
+x-wp-db-env: &wp-db-env
+  WORDPRESS_DB_HOST: db
+  WORDPRESS_DB_NAME: ${WORDPRESS_DB_NAME:?run make env}
+  WORDPRESS_DB_USER: ${WORDPRESS_DB_USER:?run make env}
+  WORDPRESS_DB_PASSWORD: ${WORDPRESS_DB_PASSWORD:?run make env}
+
+x-wp-volumes: &wp-volumes
+  - wp_data:/var/www/html
+  - ./wp-content/mu-plugins:/var/www/html/wp-content/mu-plugins:ro
+
+services:
+  db:
+    image: mariadb:11.8.10
+    environment:
+      MARIADB_DATABASE: ${WORDPRESS_DB_NAME:?run make env}
+      MARIADB_USER: ${WORDPRESS_DB_USER:?run make env}
+      MARIADB_PASSWORD: ${WORDPRESS_DB_PASSWORD:?run make env}
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?run make env}
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  wordpress:
+    image: wordpress:7.2.0-php8.3-apache
+    depends_on:
+      db:
+        condition: service_healthy
+    environment: *wp-db-env
+    ports:
+      - "127.0.0.1:${WP_PORT:-8080}:80"
+    volumes: *wp-volumes
+    restart: unless-stopped
+    healthcheck:
+      # Any HTTP answer counts: before installation WordPress redirects to the installer.
+      test: ["CMD", "curl", "--silent", "--output", "/dev/null", "--max-time", "5", "http://localhost/"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 10s
+
+  wpcli:
+    image: wordpress:cli-3.0.1-php8.3
+    profiles: [tools]
+    # www-data in the Apache image; the CLI image numbers it differently.
+    user: "33:33"
+    depends_on:
+      db:
+        condition: service_healthy
+      wordpress:
+        condition: service_started
+    environment:
+      <<: *wp-db-env
+      WP_HOME: ${WP_HOME:-http://localhost:8080}
+      WP_ADMIN_USER: ${WP_ADMIN_USER:?run make env}
+      WP_ADMIN_PASSWORD: ${WP_ADMIN_PASSWORD:?run make env}
+      WP_ADMIN_EMAIL: ${WP_ADMIN_EMAIL:?run make env}
+      HOME: /tmp
+      WP_CLI_CACHE_DIR: /tmp/wp-cli-cache
+    volumes:
+      - wp_data:/var/www/html
+      - ./wp-content/mu-plugins:/var/www/html/wp-content/mu-plugins:ro
+      - ./provision:/provision:ro
+
+volumes:
+  db_data:
+  wp_data:
