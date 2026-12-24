@@ -3,9 +3,9 @@ project: website
 entries:
   - skill: wordpress-site-build
     title: A complete WordPress site, reproducible from code
-    status: planned
-    url:
-    try:
+    status: live
+    url: https://site.fixwelldemo.com/
+    try: Browse Home, Services, About, Advice and Contact. Then read provision/ in the repository; the same scripts build this site from an empty database and rebuild it every night.
     source: provision/
     tests: tests/provision.test.sh
     runs:
@@ -19,9 +19,9 @@ entries:
     runs:
   - skill: wordpress-custom-theme
     title: 'Custom theme: child of Hello Elementor with template parts'
-    status: planned
-    url:
-    try:
+    status: live
+    url: https://site.fixwelldemo.com/advice/
+    try: Open the Advice page and one of its posts, then narrow the window to phone width and open the menu. Header, footer, post cards and the collapsing menu come from the child theme.
     source: wp-content/themes/fixwell/
     tests: tests/e2e/smoke.spec.ts
     runs:

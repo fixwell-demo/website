@@ -27,9 +27,9 @@ are not in the repository yet.
 
 | Feature | Status |
 |---|---|
-| A complete WordPress site, reproducible from code | planned |
+| A complete WordPress site, reproducible from code | [live](https://site.fixwelldemo.com/) |
 | Elementor pages from templates, and a custom Elementor widget | planned |
-| Custom theme: child of Hello Elementor with template parts | planned |
+| Custom theme: child of Hello Elementor with template parts | [live](https://site.fixwelldemo.com/advice/) |
 | Custom plugin: settings, REST routes, WP-CLI command, tests | planned |
 | WooCommerce shop with fictional products and test payments | planned |
 | Forms and orders sent to other systems by signed webhook and REST | planned |
