@@ -3,8 +3,8 @@
 	<description>WordPress Coding Standards for the project's own PHP.</description>
 
 	<file>wp-content/mu-plugins</file>
+	<file>wp-content/themes/fixwell</file>
 	<!-- Enabled by later slices: PHPCS fails on a path that does not exist. -->
-	<!-- <file>wp-content/themes/fixwell</file> -->
 	<!-- <file>wp-content/plugins/fixwell-connect</file> -->
 
 	<arg name="extensions" value="php"/>

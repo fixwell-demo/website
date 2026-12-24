@@ -1,0 +1,608 @@
+/*
+ * Fixwell theme styles, on top of the parent's reset.css. Mobile first.
+ *
+ * Utility classes for page templates (set on a container or a widget):
+ *   fx-section            vertical section spacing
+ *   fx-section--surface   off-white background
+ *   fx-section--ink       dark background, light text
+ *   fx-card               bordered box with 8px corners
+ *   fx-card-grid          responsive grid of cards
+ *   fx-eyebrow            small uppercase line above a heading
+ *   fx-button             amber button (on a link, or on a button widget)
+ *   fx-button--outline    with fx-button: outlined, for the second action
+ *   fx-avatar             initials in a circle
+ */
+
+@font-face {
+	font-family: "Manrope Variable";
+	font-style: normal;
+	font-weight: 200 800;
+	font-display: swap;
+	src: url("../fonts/manrope-latin-wght-normal.woff2") format("woff2");
+}
+
+:root {
+	--fx-ink: #12263a;
+	--fx-primary: #0b6e6e;
+	--fx-accent: #f2a541;
+	--fx-surface: #f7f5f0;
+	--fx-white: #fff;
+	--fx-border: #e3ded3;
+	--fx-muted: #4a5a6a;
+
+	--fx-font-heading: "Manrope Variable", system-ui, sans-serif;
+	--fx-font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+	--fx-width: 1140px;
+	--fx-gutter: 24px;
+	--fx-radius: 8px;
+	--fx-section-space: clamp(3rem, 2rem + 4vw, 5.5rem);
+}
+
+/* Base */
+
+body {
+	background: var(--fx-white);
+	color: var(--fx-ink);
+	font-family: var(--fx-font-body);
+	font-size: 1.0625rem;
+	line-height: 1.6;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+	color: var(--fx-ink);
+	font-family: var(--fx-font-heading);
+	font-weight: 700;
+	line-height: 1.2;
+	overflow-wrap: break-word;
+}
+
+h1 {
+	font-size: clamp(2rem, 1.5rem + 2.1vw, 3.25rem);
+}
+
+h2 {
+	font-size: clamp(1.5rem, 1.25rem + 1.1vw, 2.25rem);
+}
+
+h3 {
+	font-size: clamp(1.25rem, 1.15rem + 0.45vw, 1.5rem);
+}
+
+a {
+	color: var(--fx-primary);
+}
+
+a:hover,
+a:active {
+	color: var(--fx-ink);
+}
+
+.page-content a,
+.fx-section p a {
+	text-decoration: underline;
+	text-underline-offset: 0.15em;
+}
+
+/* :root raises the specificity above the parent's focus styles. */
+:root :focus-visible {
+	outline: 3px solid var(--fx-primary);
+	outline-offset: 2px;
+	box-shadow: none;
+}
+
+:root :is(.fx-footer, .fx-section--ink) :focus-visible {
+	outline-color: var(--fx-accent);
+}
+
+.screen-reader-text {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+.screen-reader-text:focus {
+	top: 8px;
+	left: 8px;
+	z-index: 100000;
+	width: auto;
+	height: auto;
+	padding: 12px 24px;
+	border-radius: var(--fx-radius);
+	clip: auto; /* Another stylesheet clips .screen-reader-text this way. */
+	clip-path: none;
+	background: var(--fx-ink);
+	color: var(--fx-white);
+}
+
+/* Header */
+
+.fx-header {
+	position: relative;
+	border-bottom: 1px solid var(--fx-border);
+	background: var(--fx-white);
+}
+
+.fx-header__inner {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	column-gap: 8px;
+	max-width: calc(var(--fx-width) + 2 * var(--fx-gutter));
+	margin-inline: auto;
+	padding: 12px var(--fx-gutter);
+}
+
+.fx-logo {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 44px;
+	margin-inline-end: auto;
+	color: var(--fx-ink);
+}
+
+.fx-logo__mark {
+	flex: none;
+	width: 32px;
+	height: 32px;
+}
+
+.fx-logo__text {
+	display: flex;
+	flex-direction: column;
+	font-family: var(--fx-font-heading);
+	line-height: 1.1;
+}
+
+.fx-logo__name {
+	font-size: 1.25rem;
+	font-weight: 800;
+}
+
+.fx-logo__tagline {
+	color: var(--fx-muted);
+	font-size: 0.75rem;
+	white-space: nowrap;
+}
+
+.fx-phone,
+.fx-nav-toggle {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	min-height: 44px;
+	padding: 0 8px;
+	border: 2px solid var(--fx-ink);
+	border-radius: var(--fx-radius);
+	background: var(--fx-white);
+	color: var(--fx-ink);
+	font-size: 0.875rem;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.fx-nav-toggle[hidden] {
+	display: none;
+}
+
+/* Beats the parent reset's pink button hover and focus. */
+.fx-nav-toggle:hover,
+.fx-nav-toggle:focus,
+.fx-phone:hover {
+	background: var(--fx-surface);
+	color: var(--fx-ink);
+}
+
+.fx-nav-toggle__icon {
+	width: 16px;
+	height: 10px;
+	border-block: 2px solid currentcolor;
+}
+
+.fx-nav-toggle[aria-expanded="true"] {
+	background: var(--fx-ink);
+	color: var(--fx-white);
+}
+
+/* A row of its own below the logo on narrow screens. */
+.fx-header__nav {
+	order: 1;
+	width: 100%;
+}
+
+.fx-header.is-collapsible:not(.is-open) .fx-header__nav {
+	display: none;
+}
+
+.fx-menu {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.fx-menu a {
+	display: flex;
+	align-items: center;
+	min-height: 44px;
+	color: var(--fx-ink);
+}
+
+.fx-header .fx-menu {
+	padding-top: 12px;
+}
+
+.fx-header .fx-menu a {
+	padding-inline: 12px;
+	border-radius: var(--fx-radius);
+	font-weight: 600;
+}
+
+.fx-header .fx-menu a:hover {
+	background: var(--fx-surface);
+}
+
+.fx-header .fx-menu :is([aria-current="page"], .current_page_parent > a) {
+	background: var(--fx-surface);
+	color: var(--fx-primary);
+	text-decoration: underline;
+	text-decoration-thickness: 2px;
+	text-underline-offset: 0.35em;
+}
+
+@media (min-width: 56.25em) {
+	.fx-header__inner {
+		flex-wrap: nowrap;
+		column-gap: 24px;
+	}
+
+	.fx-logo__mark {
+		width: 40px;
+		height: 40px;
+	}
+
+	.fx-phone {
+		padding-inline: 12px;
+		font-size: 0.9375rem;
+	}
+
+	.fx-header__nav {
+		order: 0;
+		width: auto;
+	}
+
+	.fx-header.is-collapsible:not(.is-open) .fx-header__nav {
+		display: block;
+	}
+
+	.fx-header .fx-nav-toggle {
+		display: none;
+	}
+
+	.fx-header .fx-menu {
+		display: flex;
+		gap: 4px;
+		padding-top: 0;
+	}
+}
+
+/* Main content of the theme's templates */
+
+.site-main {
+	max-width: calc(var(--fx-width) + 2 * var(--fx-gutter));
+	min-height: 50vh;
+	margin-inline: auto;
+	padding: var(--fx-section-space) var(--fx-gutter);
+}
+
+.site-main > .page-header {
+	margin-bottom: 2rem;
+}
+
+.page-header h1 {
+	margin-block: 0 0.5rem;
+}
+
+.page-content > * {
+	max-width: 70ch;
+}
+
+.page-content > .elementor {
+	max-width: none;
+}
+
+.page-content :is(img, video, iframe, table) {
+	max-width: 100%;
+}
+
+.page-content :is(ul, ol) {
+	padding-inline-start: 1.25em;
+}
+
+/* A single post is one centred column. */
+.single-post .site-main > * {
+	max-width: 65ch;
+	margin-inline: auto;
+}
+
+.single-post .page-content > * {
+	max-width: none;
+}
+
+.fx-post-date {
+	margin-block: 0 0.75rem;
+	color: var(--fx-muted);
+	font-size: 0.875rem;
+}
+
+.fx-back {
+	margin-top: 2.5rem;
+}
+
+.fx-back a {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 44px;
+}
+
+/* Blog cards */
+
+.fx-card {
+	padding: 24px;
+	border: 1px solid var(--fx-border);
+	border-radius: var(--fx-radius);
+	background: var(--fx-white);
+	color: var(--fx-ink);
+}
+
+.fx-card-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+	gap: 24px;
+	margin-bottom: 2rem;
+}
+
+.fx-post-card__title {
+	margin-block: 0 0.5rem;
+	font-size: 1.25rem;
+}
+
+.fx-post-card__title a {
+	color: var(--fx-ink);
+}
+
+.fx-post-card__title a:hover {
+	color: var(--fx-primary);
+	text-decoration: underline;
+}
+
+.fx-post-card p:last-child {
+	margin-bottom: 0;
+}
+
+.pagination .nav-links {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.pagination .page-numbers {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 44px;
+	min-height: 44px;
+}
+
+/* Utilities. The .e-con variants outweigh Elementor's container defaults. */
+
+.fx-section,
+.e-con.fx-section {
+	padding-block: var(--fx-section-space);
+}
+
+.fx-section--surface,
+.e-con.fx-section--surface {
+	background-color: var(--fx-surface);
+}
+
+.fx-section--ink,
+.e-con.fx-section--ink {
+	background-color: var(--fx-ink);
+	color: var(--fx-white);
+}
+
+.fx-section--ink :is(h1, h2, h3, h4, h5, h6, p, li, .elementor-heading-title) {
+	color: var(--fx-white);
+}
+
+.fx-section--ink a:not(.fx-button, .elementor-button) {
+	color: var(--fx-accent);
+}
+
+/* A card keeps its own colours on a dark section. */
+.fx-section--ink .fx-card :is(h1, h2, h3, h4, h5, h6, p, li, .elementor-heading-title) {
+	color: var(--fx-ink);
+}
+
+.fx-eyebrow,
+.fx-eyebrow .elementor-heading-title {
+	margin-bottom: 0.5rem;
+	color: var(--fx-primary);
+	font-size: 0.8125rem;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+}
+
+.fx-section--ink :is(.fx-eyebrow, .fx-eyebrow .elementor-heading-title) {
+	color: var(--fx-accent);
+}
+
+a.fx-button,
+.fx-button .elementor-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 44px;
+	padding: 10px 20px;
+	border: 2px solid var(--fx-accent);
+	border-radius: var(--fx-radius);
+	background-color: var(--fx-accent);
+	color: var(--fx-ink);
+	font-weight: 700;
+	text-decoration: none;
+}
+
+a.fx-button:hover,
+.fx-button .elementor-button:hover,
+.fx-button .elementor-button:focus {
+	border-color: var(--fx-ink);
+	color: var(--fx-ink);
+}
+
+a.fx-button--outline,
+.fx-button--outline .elementor-button {
+	border-color: var(--fx-ink);
+	background-color: transparent;
+	color: var(--fx-ink);
+}
+
+a.fx-button--outline:hover,
+.fx-button--outline .elementor-button:hover,
+.fx-button--outline .elementor-button:focus {
+	background-color: var(--fx-ink);
+	color: var(--fx-white);
+}
+
+.fx-section--ink :is(a.fx-button--outline, .fx-button--outline .elementor-button) {
+	border-color: var(--fx-white);
+	color: var(--fx-white);
+}
+
+.fx-section--ink :is(a.fx-button--outline:hover, .fx-button--outline .elementor-button:hover, .fx-button--outline .elementor-button:focus) {
+	background-color: var(--fx-white);
+	color: var(--fx-ink);
+}
+
+.fx-avatar,
+.fx-avatar .elementor-heading-title {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--fx-white);
+	font-family: var(--fx-font-heading);
+	font-size: 1.25rem;
+	font-weight: 700;
+}
+
+.fx-avatar:not(.elementor-widget),
+.fx-avatar .elementor-heading-title {
+	flex: none;
+	width: 64px;
+	height: 64px;
+	border-radius: 50%;
+	background: var(--fx-primary);
+}
+
+/* Footer */
+
+.fx-footer {
+	background: var(--fx-ink);
+	color: var(--fx-white);
+	font-size: 0.9375rem;
+}
+
+.fx-footer__inner {
+	display: grid;
+	gap: 32px;
+	max-width: calc(var(--fx-width) + 2 * var(--fx-gutter));
+	margin-inline: auto;
+	padding: 48px var(--fx-gutter) 32px;
+}
+
+.fx-footer a {
+	color: var(--fx-white);
+}
+
+.fx-footer a:hover {
+	color: var(--fx-accent);
+}
+
+.fx-footer__brand,
+.fx-footer__heading {
+	margin-block: 0 0.75rem;
+	color: var(--fx-white);
+	font-family: var(--fx-font-heading);
+	font-size: 1.0625rem;
+	font-weight: 700;
+}
+
+.fx-footer__address {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	font-style: normal;
+}
+
+.fx-footer__address a {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+}
+
+.fx-footer__hours {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.fx-footer .fx-menu a {
+	color: var(--fx-white);
+}
+
+.fx-footer .fx-menu [aria-current="page"] {
+	color: var(--fx-accent);
+	text-decoration: underline;
+	text-underline-offset: 0.35em;
+}
+
+.fx-footer__legal {
+	grid-column: 1 / -1;
+	margin: 0;
+	padding-top: 24px;
+	border-top: 1px solid rgb(255 255 255 / 20%);
+}
+
+@media (min-width: 40em) {
+	.fx-footer__inner {
+		grid-template-columns: 1fr 1fr;
+	}
+}
+
+@media (min-width: 56.25em) {
+	.fx-footer__inner {
+		grid-template-columns: 2fr 1.5fr 1.5fr 1fr;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		scroll-behavior: auto !important; /* Must win over every component's own motion. */
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+	}
+}
