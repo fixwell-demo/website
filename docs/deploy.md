@@ -31,13 +31,25 @@ The containers run as non-root users with read-only file systems. Only the `uplo
 volumes and a few `tmpfs` directories are writable.
 
 At start the `website` container checks its variables, provisions the site and only then starts
-Apache, so a passing health check also means the site is provisioned.
+Apache, so a passing health check also means the site is provisioned. The administrator's login,
+password and email are dropped from the environment before Apache starts. An installation that a
+stop left half-done is removed and done again.
+
+The `db` service has no `root` account reachable over the network. `root` gets a random password at
+initialisation that is neither logged nor kept. Before MariaDB starts, its entrypoint in
+`deploy/compose.yml`:
+
+- refuses to start, naming the variables, while `WORDPRESS_DB_NAME`, `WORDPRESS_DB_USER` or
+  `WORDPRESS_DB_PASSWORD` is empty, so that an unfilled `.env` leaves the volume untouched
+- starts over when the first initialisation was interrupted. Only a data directory still marked as
+  initialising is emptied, and such a database has never accepted a network connection
 
 The web server (`deploy/apache.conf`):
 
 - refuses `xmlrpc.php`, `wp-admin/install.php` and `wp-admin/setup-config.php`
 - refuses PHP, PHTML and PHAR files under `wp-content/uploads`
-- has directory listings, TRACE and `.htaccess` overrides off
+- refuses `readme`, `license` and `changelog` files
+- has directory listings, TRACE, keep-alive and `.htaccess` overrides off
 
 Plugins and themes cannot be installed or updated on the server. A new version is a change to
 `provision/*.txt`, which arrives as a new image.
@@ -112,16 +124,31 @@ the existing administrator is not the configured one.
 
 ## Nightly reset
 
-At 03:00 UTC the server runs the `reset` service. It drops the site's tables, empties `uploads` and
-provisions again, so changes made on the server are lost. The site answers with errors for about
-half a minute while it runs.
+At 03:00 UTC the server runs the `reset` service. It empties the database and `uploads` and
+provisions again, so changes made on the server are lost. The site answers with errors while it
+runs. A failed step does not stop the provisioning that follows, and the whole sequence is tried a
+second time; the service exits non-zero, naming the step, only if the second try fails too.
+
+To run it by hand, as root in `/opt/fixwell/website`:
+`IMAGE_TAG=$(cat .image-tag) docker compose run --rm -T reset`.
+
+## Times
+
+Measured on a developer machine (Apple silicon) with `website` and `db` limited to one CPU each;
+a small server's core is likely to be slower. The deploy waits 180 seconds.
+
+| What | Seconds |
+|---|---|
+| First start on an empty database, to healthy | 38 |
+| Reset | 32 |
 
 ## Trying the production stack locally
 
 `make test-image` builds the image, starts the production Compose file as the project
-`website-deploy` on `http://localhost:8090`, checks it and removes it with its data. It needs Docker
-with Compose, GNU Make, Node 22+, `jq`, `curl`, `openssl`, a free port 8090, and the test
-dependencies (`make deps`).
+`website-deploy` on `http://localhost:8090`, checks it and removes it with its data. Further
+`website-deploy-*` projects check an unfilled `.env`, an interrupted database initialisation and the
+https settings. It takes about eight minutes and needs Docker with Compose, GNU Make, Node 22+,
+`jq`, `curl`, `openssl`, a free port 8090, and the test dependencies (`make deps`).
 
 ## If a deploy fails
 
@@ -130,3 +157,18 @@ dependencies (`make deps`).
 - `docker compose logs website`, run as root in `/opt/fixwell/website`, shows the provisioning step
   that stopped, as long as the container exists. A failed first deploy is removed from the server.
 - Named volumes are kept after a failure, and changes the new version made to them are not undone.
+
+### A database that never becomes healthy on the first deploy
+
+Read `docker logs website-db-1`, if the container is still there, and `journalctl -t fixwell-deploy`.
+An empty variable is named in the log: fill `.env` and deploy again, the volume has not been
+touched. An interrupted initialisation repairs itself at the next start. If the database is still
+unusable, for example because `.env` held other database values when the volume was first
+initialised, and **this is the first deploy**, remove the volume and deploy again:
+
+```sh
+docker volume rm website_db
+```
+
+This deletes the database. On the first deploy nothing is lost, because the content is seeded from
+the repository.
