@@ -1,0 +1,2 @@
+elementor 4.4.4 active
+woocommerce 11.4.1 inactive
