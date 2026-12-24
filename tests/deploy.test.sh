@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Checks deploy/compose.yml against the server's rules, then starts the production image as its own
-# project on http://localhost:8090 and checks the lockdown, a restart, a missing variable, the
-# reset and the browser suite. Needs the image (`make image`) and `npm ci`. No secret is printed.
+# project on http://localhost:8090 and checks the lockdown, traffic, repair of a broken install, a
+# restart, the reset and the browser suite; then an incomplete .env, an interrupted database
+# initialisation and the https settings of the server, each as a further project. Needs the image
+# (`make image`) and `npm ci`. No secret is printed.
 #
 # Optional environment:
 #   IMAGE_TAG               tag of the image to check (default: local)
@@ -28,19 +30,25 @@ started=''
 compose() { # project, directory, compose arguments...
     local name="$1" directory="$2"
     shift 2
-    local files=(-f "$repo/deploy/compose.yml" -f "$repo/deploy/compose.ci.yml")
+    local files=(-f "$repo/deploy/compose.yml")
+    [[ -n "${without_ci:-}" ]] || files+=(-f "$repo/deploy/compose.ci.yml")
     [[ -z "${COMPOSE_LOCAL_OVERRIDE:-}" ]] || files+=(-f "$COMPOSE_LOCAL_OVERRIDE")
     docker compose --progress quiet -p "$name" --project-directory "$directory" "${files[@]}" "$@"
 }
 dc() { compose "$project" "$tmp/main" "$@"; }
 dc_neg() { FIXWELL_INTERNAL_SUBNET=10.213.82.0/24 compose "$project-neg" "$tmp/neg" "$@"; }
+# The database alone, and the stack exactly as the server runs it (https, no published port).
+dc_db() { FIXWELL_INTERNAL_SUBNET=10.213.83.0/24 compose "$project-db" "$tmp/db" "$@"; }
+dc_https() { without_ci=1 FIXWELL_INTERNAL_SUBNET=10.213.83.0/24 compose "$project-https" "$tmp/https" "$@"; }
 in_site() { dc exec -T website "$@"; }
 wp() { in_site wp --url="$site" "$@"; }
 
 cleanup() {
     if [[ -n "$started" ]]; then
-        dc_neg --profile '*' down -v --remove-orphans >/dev/null 2>&1 || true
-        dc --profile '*' down -v --remove-orphans >/dev/null 2>&1 || true
+        local stack
+        for stack in dc_https dc_db dc_neg dc; do
+            "$stack" --profile '*' down -v --remove-orphans >/dev/null 2>&1 || true
+        done
     fi
     [[ -z "$created_edge" ]] || docker network rm edge >/dev/null 2>&1 || true
     rm -rf "$tmp"
@@ -77,13 +85,51 @@ wait_healthy() { # container
         sleep 2
     done
 }
+# Every value of the generated env file, and a password the database might print, are blanked out.
+mask() {
+    awk -v envfile="$env_file" '
+        BEGIN {
+            while ((getline line < envfile) > 0) {
+                value = substr(line, index(line, "=") + 1)
+                if (value != "") values[value] = 1
+            }
+        }
+        {
+            for (value in values)
+                while ((at = index($0, value)))
+                    $0 = substr($0, 1, at - 1) "***" substr($0, at + length(value))
+            sub(/GENERATED ROOT PASSWORD:.*/, "GENERATED ROOT PASSWORD: ***")
+            print
+        }'
+}
+# What a failed start needs, with nothing secret in it: this output lands in a public CI log.
+diagnose() { # compose function
+    local container
+    for container in $("$1" ps -aq 2>/dev/null); do
+        docker inspect --format '{{.Name}}: status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} restarts={{.RestartCount}}{{if .State.Health}} health={{.State.Health.Status}}{{range .State.Health.Log}} [{{.ExitCode}}] {{.Output}}{{end}}{{end}}' "$container" | mask
+        docker logs "$container" 2>&1 | tail -n 60 | mask
+    done
+}
+# The passwords and salts, one per line, for grep -f.
+write_secrets() {
+    local name
+    for name in WORDPRESS_DB_PASSWORD WP_ADMIN_PASSWORD \
+        WORDPRESS_{AUTH,SECURE_AUTH,LOGGED_IN,NONCE}_{KEY,SALT}; do
+        value_of "$name"
+    done >"$tmp/secrets"
+}
+logs_are_clean() { # description, text
+    printf '%s\n' "$2" >"$tmp/logs"
+    refute "$1: no secret" grep -qFf "$tmp/secrets" "$tmp/logs"
+    refute "$1: no generated root password" grep -q 'GENERATED ROOT PASSWORD' "$tmp/logs"
+}
 home_has_notice() {
     local body
     body="$(curl --silent --fail --max-time 30 "$site/")" && [[ "$body" == *fixwell-demo-notice* ]]
 }
 
 # --- the Compose file against the server's rules ---
-mkdir -p "$tmp/static" "$tmp/main" "$tmp/neg"
+mkdir -p "$tmp/static" "$tmp/main" "$tmp/neg" "$tmp/db" "$tmp/https"
 : >"$tmp/static/.env"
 model="$(docker compose -p website --project-directory "$tmp/static" -f deploy/compose.yml \
     --profile '*' config --format json --no-env-resolution 2>/dev/null)"
@@ -140,6 +186,7 @@ assert 'image: no .env, .git, tests or unused page files' docker run --rm --netw
 
 # --- first start on an empty database ---
 bin/make-env.sh --production "$env_file" >/dev/null
+write_secrets
 started=1
 if ! docker network inspect edge >/dev/null 2>&1; then
     docker network create ${EDGE_SUBNET:+--subnet "$EDGE_SUBNET"} edge >/dev/null
@@ -151,7 +198,7 @@ if dc up -d --wait --wait-timeout 240 >/dev/null 2>&1; then
     ok "start: healthy on an empty database ($((SECONDS - begin)) s)"
 else
     fail 'start: healthy on an empty database'
-    dc logs --no-color website db
+    diagnose dc
     exit 1
 fi
 web="$(dc ps -q website)"
@@ -171,6 +218,20 @@ in_site rm /var/www/html/wp-content/uploads/probe.php
 check 'http: uploads has no listing' 403 "$(status_of "$site/wp-content/uploads/")"
 check 'http: /wp-login.php answers 200' 200 "$(status_of "$site/wp-login.php")"
 check 'http: a permalink answers 200' 200 "$(status_of "$site/services/")"
+# Other spellings of the refused addresses, and other names PHP code goes by.
+for path in wp-admin/install.php/x 'wp-admin/%69nstall.php' //wp-admin/install.php //xmlrpc.php; do
+    check "http: /$path is refused" 403 "$(status_of --path-as-is "$site/$path")"
+done
+for name in probe.phtml probe.phar probe.php.jpg; do
+    # shellcheck disable=SC2016 # expanded inside the container
+    in_site sh -c 'echo "<?php echo \"fixwell-\" . \"ran\";" > "/var/www/html/wp-content/uploads/$1"' _ "$name"
+    refute "http: $name in uploads is not run" grep -q 'fixwell-ran' <<<"$(curl --silent --max-time 30 "$site/wp-content/uploads/$name")"
+    in_site rm "/var/www/html/wp-content/uploads/$name"
+done
+for path in readme.html wp-content/plugins/elementor/readme.txt; do
+    assert "http: /$path exists" in_site test -f "/var/www/html/$path"
+    check "http: /$path is refused" 403 "$(status_of "$site/$path")"
+done
 headers="$(curl --silent --head --max-time 30 "$site/" | tr -d '\r')"
 refute 'http: no X-Powered-By header' grep -qi '^x-powered-by:' <<<"$headers"
 check 'http: Server header names no version' 'Server: Apache' "$(grep -i '^server:' <<<"$headers")"
@@ -187,6 +248,9 @@ check 'website: every process is uid 33, without capabilities or new privileges'
     'CapEff:0000000000000000 NoNewPrivs:1 Uid:33' "$(in_site sh -c "$process_facts")"
 check 'db: every process is uid 999, without capabilities or new privileges' \
     'CapEff:0000000000000000 NoNewPrivs:1 Uid:999' "$(dc exec -T db sh -c "$process_facts")"
+environment="$(in_site sh -c 'tr "\000" "\n" </proc/1/environ' | cut -d= -f1)"
+assert 'website: the environment of Apache is readable' grep -qx WORDPRESS_DB_NAME <<<"$environment"
+refute 'website: Apache does not hold the administrator variables' grep -q '^WP_ADMIN_' <<<"$environment"
 check 'website: root file system is read-only' true "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$web")"
 assert 'website: plugins cannot be written' grep -q 'Read-only file system' \
     <<<"$(in_site touch /var/www/html/wp-content/plugins/probe 2>&1 || true)"
@@ -228,6 +292,91 @@ status_of "$site/" >/dev/null
 assert 'elementor: CSS is written again by a page view' in_site sh -c \
     'ls /var/www/html/wp-content/uploads/elementor/css/post-*.css'
 
+# --- ordinary concurrent traffic ---
+# Twenty clients holding a connection and fetching a file each second, ten loading pages.
+load() {
+    node - "$site" <<'JS'
+const http = require('node:http');
+const base = process.argv[2];
+const end = Date.now() + 30000;
+let good = 0;
+const bad = [];
+const get = (path, agent) =>
+  new Promise((resolve) => {
+    const failed = (error) => {
+      bad.push(`${error.code || error.message} ${path}`);
+      resolve();
+    };
+    const request = http.get(base + path, { agent, timeout: 60000 }, (response) => {
+      response.resume();
+      response.on('error', failed);
+      response.on('end', () => {
+        if (response.statusCode === 200) good += 1;
+        else bad.push(`${response.statusCode} ${path}`);
+        resolve();
+      });
+    });
+    request.on('timeout', () => request.destroy(new Error('timeout')));
+    request.on('error', failed);
+  });
+const keeping = async () => {
+  const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+  while (Date.now() < end) {
+    await get('/wp-includes/css/dist/block-library/style.min.css', agent);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  agent.destroy();
+};
+const loading = async (path) => {
+  while (Date.now() < end) await get(path, false);
+};
+const pages = ['/', '/services/', '/about/'];
+Promise.all([
+  ...Array.from({ length: 20 }, keeping),
+  ...Array.from({ length: 10 }, (_, index) => loading(pages[index % 3])),
+]).then(() => {
+  console.log(`load: ${good} answered, ${bad.length} failed ${bad.slice(0, 3).join(', ')}`);
+  process.exitCode = bad.length ? 1 : 0;
+});
+JS
+}
+load >"$tmp/load" 2>&1 &
+load_pid=$!
+statuses=''
+streak=0
+while kill -0 "$load_pid" 2>/dev/null; do
+    sleep 3
+    sample="$(docker inspect --format '{{.State.Health.Status}} {{.State.Health.FailingStreak}}' "$web")"
+    statuses+="${sample% *}"$'\n'
+    ((${sample#* } <= streak)) || streak="${sample#* }"
+done
+if wait "$load_pid"; then ok 'traffic: every request answered 200'; else fail 'traffic: every request answered 200'; fi
+cat "$tmp/load"
+check 'traffic: the health status stayed healthy' healthy "$(printf '%s' "$statuses" | sort -u | paste -sd ' ' -)"
+printf 'load: most health probes failed in a row: %s\n' "$streak"
+sleep 10
+check 'traffic: healthy after a calm period' healthy "$(health_of "$web")"
+
+# --- a broken installation heals at the next start ---
+provision_again() { in_site bash /opt/fixwell/provision/provision.sh 2>&1; }
+# Stopped inside `wp core install`: tables, but no installed site.
+wp db query "DELETE FROM wp_options WHERE option_name = 'siteurl'; DROP TABLE wp_links" >/dev/null
+assert 'repair: provisioning recovers a half-installed database' provision_again
+check 'repair: / answers 200 after it' 200 "$(status_of "$site/")"
+administrator_is_configured 'repair of a half install'
+# Stopped later: an installed site whose user never became an administrator.
+wp user set-role "$(value_of WP_ADMIN_USER)" subscriber >/dev/null 2>&1 || true
+assert 'repair: provisioning recovers a site without an administrator' provision_again
+administrator_is_configured 'repair of a missing administrator'
+wp user create intruder intruder@example.com --role=administrator --porcelain >/dev/null 2>&1 || true
+if output="$(provision_again)"; then
+    fail 'repair: a second administrator still stops the start'
+else
+    ok 'repair: a second administrator still stops the start'
+fi
+assert 'repair: the message names the server command' grep -q 'docker compose run --rm -T reset' <<<"$output"
+wp user delete intruder --yes >/dev/null 2>&1 || true
+
 # wp-config fails closed by itself too, when something starts Apache without the entrypoint.
 guard="$(dc run -d --no-deps -e WORDPRESS_AUTH_KEY=too-short --entrypoint apache2-foreground website 2>/dev/null | tail -1)"
 code=000
@@ -260,8 +409,8 @@ in_site rm -rf /tmp/drift
 
 # --- restart on a provisioned database ---
 count_posts() { wp post list --post_type=post,page,elementor_library,nav_menu_item --post_status=any --format=count; }
-before="$(count_posts)"
-dc restart website >/dev/null 2>&1
+before="$(count_posts)" || true
+dc restart website >/dev/null 2>&1 || true
 begin=$SECONDS
 if dc up -d --wait --wait-timeout 180 >/dev/null 2>&1; then
     ok "restart: healthy again ($((SECONDS - begin)) s)"
@@ -272,8 +421,8 @@ check 'restart: post count unchanged' "$before" "$(count_posts)"
 assert 'restart: provisioning changed nothing in Elementor' grep -q 'elementor: 0 changes' <<<"$(dc logs website 2>&1)"
 
 # --- reset ---
-marker="$(wp post create --post_type=post --post_status=publish --post_title='Marker' --post_name=deploy-marker --porcelain)"
-in_site touch /var/www/html/wp-content/uploads/deploy-marker.txt
+marker="$(wp post create --post_type=post --post_status=publish --post_title='Marker' --post_name=deploy-marker --porcelain)" || true
+in_site touch /var/www/html/wp-content/uploads/deploy-marker.txt || true
 assert 'reset: the marker post exists' test -n "$marker"
 marker_posts() { wp post list --post_type=post --post_name__in=deploy-marker --post_status=any --format=count; }
 refute 'reset: refuses to start without a salt' dc run --rm -T -e WORDPRESS_AUTH_KEY= reset
@@ -283,14 +432,39 @@ if output="$(dc run --rm -T reset 2>&1)"; then
     ok "reset: exits 0 ($((SECONDS - begin)) s)"
 else
     fail 'reset: exits 0'
-    printf '%s\n' "$output"
+    printf '%s\n' "$output" | mask
 fi
+reset_log="$output"
 check 'reset: the marker post is gone' 0 "$(marker_posts)"
 refute 'reset: the marker file is gone' in_site test -e /var/www/html/wp-content/uploads/deploy-marker.txt
 assert 'reset: the site is healthy' wait_healthy "$web"
 check 'reset: / answers 200' 200 "$(status_of "$site/")"
 assert 'reset: / shows the demo notice' home_has_notice
 administrator_is_configured reset
+
+# A step fails in the middle of a reset: the cleanup of uploads, and the first provisioning run.
+injected() { # shell functions that stand in for commands of reset.sh
+    dc run --rm -T --entrypoint bash reset -c "$1; exec /opt/fixwell/deploy/reset.sh" 2>&1
+}
+if output="$(injected 'find() { command find "$@"; return 1; }
+    bash() { [[ -e /tmp/failed-once ]] || { : >/tmp/failed-once; return 1; }; command bash "$@"; }
+    export -f find bash')"; then
+    ok 'reset: recovers from a failing cleanup and provisioning run'
+else
+    fail 'reset: recovers from a failing cleanup and provisioning run'
+fi
+reset_log+="$output"
+assert 'reset: the site is healthy after it' wait_healthy "$web"
+check 'reset: / answers 200 after it' 200 "$(status_of "$site/")"
+if output="$(injected 'bash() { return 1; }; export -f bash')"; then
+    fail 'reset: a reset that cannot provision exits non-zero'
+else
+    ok 'reset: a reset that cannot provision exits non-zero'
+fi
+assert 'reset: it names the step' grep -q 'reset: error: .*provisioning' <<<"$output"
+reset_log+="$output"
+dc run --rm -T reset >/dev/null 2>&1 || true
+assert 'reset: the next reset restores the site' wait_healthy "$web"
 
 # --- the browser suite against the image ---
 if WP_HOME="$site" npx playwright test; then
@@ -301,11 +475,9 @@ fi
 
 logs="$(dc logs website 2>&1)"
 refute 'logs: no write refused and no PHP error' grep -qE 'Read-only file system|Permission denied|PHP (Warning|Fatal|Parse)' <<<"$logs"
-printf '%s\n' "$logs" >"$tmp/logs"
-for name in WORDPRESS_DB_PASSWORD WP_ADMIN_PASSWORD WORDPRESS_AUTH_KEY WORDPRESS_NONCE_SALT; do
-    printf '%s\n' "$(value_of "$name")" >>"$tmp/secrets"
-done
-refute 'logs: no secret' grep -qFf "$tmp/secrets" "$tmp/logs"
+logs_are_clean 'logs of website' "$logs"
+logs_are_clean 'logs of db' "$(dc logs db 2>&1)"
+logs_are_clean 'output of reset' "$reset_log"
 check 'website: never restarted or out of memory' '0 false' \
     "$(docker inspect --format '{{.RestartCount}} {{.State.OOMKilled}}' "$web")"
 
@@ -319,6 +491,96 @@ refute 'missing salt: the website is not healthy' test "$(health_of "$neg")" = h
 refute 'missing salt: nothing answers 200' test "$(status_of "$site/")" = 200
 assert 'missing salt: the log names the variable' grep -q 'missing or too short: WORDPRESS_NONCE_SALT' \
     <<<"$(dc_neg logs website 2>&1)"
+dc_neg --profile '*' down -v --remove-orphans >/dev/null 2>&1
+
+# --- an empty .env, as the server creates it, then a filled one on the same volume ---
+: >"$tmp/neg/.env"
+refute 'empty env: the stack does not become healthy' dc_neg up -d --wait --wait-timeout 30
+refute 'empty env: the database is not healthy' test "$(health_of "$(dc_neg ps -aq db)")" = healthy
+refute 'empty env: no database was initialised' grep -qx mysql \
+    <<<"$(docker run --rm --network none -v "$project-neg_db:/volume:ro" --entrypoint ls mariadb:11.8.10 -A /volume)"
+assert 'empty env: the log names the variables' grep -q 'MARIADB_PASSWORD' <<<"$(dc_neg logs db 2>&1)"
+cp "$env_file" "$tmp/neg/.env"
+if dc_neg up -d --wait --wait-timeout 240 >/dev/null 2>&1; then
+    ok 'empty env: healthy once the file is filled'
+else
+    fail 'empty env: healthy once the file is filled'
+    diagnose dc_neg
+fi
+check 'empty env: / answers 200 once filled' 200 "$(status_of "$site/")"
+logs_are_clean 'logs of the filled stack' "$(dc_neg logs 2>&1)"
+dc_neg --profile '*' down -v --remove-orphans >/dev/null 2>&1
+
+# --- the database: an interrupted first initialisation ---
+cp "$env_file" "$tmp/db/.env"
+dc_db up -d db >/dev/null 2>&1 || true
+db="$(dc_db ps -q db)"
+# Killed as soon as the system tables' directory appears, long before users are created.
+docker exec "$db" bash -c 'for _ in $(seq 3000); do [[ -d /var/lib/mysql/mysql ]] && exit 0; sleep 0.01; done; exit 1' || true
+docker kill "$db" >/dev/null || true
+refute 'database: killed before its initialisation ended' grep -q 'init process done' <<<"$(docker logs "$db" 2>&1)"
+# Runs inside the database container, which has the password already.
+# shellcheck disable=SC2016 # expanded inside the container
+as_application() { docker exec "$db" sh -c 'MYSQL_PWD="$MARIADB_PASSWORD" mariadb -h127.0.0.1 -u"$MARIADB_USER" "$MARIADB_DATABASE" -N -e "$1"' _ "$1"; }
+if dc_db up -d --wait --wait-timeout 90 db >/dev/null 2>&1; then
+    ok 'database: healthy on the start after the interruption'
+else
+    fail 'database: healthy on the start after the interruption'
+    diagnose dc_db
+fi
+assert 'database: the application user works' as_application 'SELECT 1'
+as_application 'CREATE TABLE marker (id INT); INSERT INTO marker VALUES (42)' || true
+dc_db restart db >/dev/null 2>&1 || true
+assert 'database: healthy after a restart' dc_db up -d --wait --wait-timeout 90 db
+assert 'database: a new container starts on the volume' dc_db up -d --wait --wait-timeout 90 --force-recreate db
+db="$(dc_db ps -q db)"
+check 'database: the data survived both' 42 "$(as_application 'SELECT id FROM marker' 2>/dev/null)"
+logs_are_clean 'logs of the database' "$(docker logs "$db" 2>&1)"
+dc_db stop db >/dev/null 2>&1 || true
+# Without the grant tables, to read them without any password.
+# shellcheck disable=SC2016 # expanded inside the container
+roots="$(dc_db run --rm --no-deps -T --entrypoint bash db -c '
+    mariadbd --skip-grant-tables --skip-networking >/tmp/server.log 2>&1 &
+    for _ in $(seq 60); do mariadb -e "SELECT 1" >/dev/null 2>&1 && break; sleep 1; done
+    mariadb -N -e "SELECT CONCAT(User, \"@\", Host) FROM mysql.user WHERE User = \"root\""
+    kill %1; wait' 2>/dev/null | tr '\n' ' ')" || true
+check 'database: no root account is reachable over the network' 'root@localhost ' "$roots"
+dc_db --profile '*' down -v --remove-orphans >/dev/null 2>&1
+
+# --- the settings the server runs with: https, no published port ---
+cp "$env_file" "$tmp/https/.env"
+if dc_https up -d --wait --wait-timeout 240 >/dev/null 2>&1; then
+    ok 'https: healthy'
+else
+    fail 'https: healthy'
+    diagnose dc_https
+fi
+# Asked from inside, as the proxy would. The container has the administrator's login already.
+# shellcheck disable=SC2016 # expanded inside the container
+facts="$(dc_https exec -T website bash -c '
+    ask() { curl --silent --output /tmp/body --dump-header /tmp/head --write-out "%{http_code}" --header "Host: site.fixwelldemo.com" "$@"; }
+    proxied() { ask --header "X-Forwarded-Proto: https" "$@"; }
+    location() { tr -d "\r" </tmp/head | sed -n "s/^[Ll]ocation: //p"; }
+    echo "home=$(proxied http://127.0.0.1:8080/) $(location)"
+    grep -q fixwell-demo-notice /tmp/body && echo notice=yes
+    echo "login=$(proxied http://127.0.0.1:8080/wp-login.php)"
+    code="$(printf %s "$WP_ADMIN_PASSWORD" | proxied --cookie "wordpress_test_cookie=WP%20Cookie%20check" \
+        --data-urlencode "log=$WP_ADMIN_USER" --data-urlencode pwd@- http://127.0.0.1:8080/wp-login.php)"
+    echo "signed-in=$code $(location)"
+    grep -qi "^set-cookie: wordpress_sec_" /tmp/head && echo auth-cookie=yes
+    echo "insecure-cookies=$(grep -i "^set-cookie:" /tmp/head | grep -vci "; secure")"
+    echo "plain=$(ask http://127.0.0.1:8080/wp-login.php) $(location)"
+    rm /tmp/body /tmp/head
+')" || true
+fact() { sed -n "s/^$1=//p" <<<"$facts"; }
+check 'https: / answers 200 without a redirect' '200 ' "$(fact home)"
+check 'https: / shows the demo notice' yes "$(fact notice)"
+check 'https: /wp-login.php answers 200' 200 "$(fact login)"
+check 'https: signing in leads to the https dashboard' '302 https://site.fixwelldemo.com/wp-admin/' "$(fact signed-in)"
+check 'https: the authentication cookie is set' yes "$(fact auth-cookie)"
+check 'https: every cookie is Secure' 0 "$(fact insecure-cookies)"
+assert 'https: a plain request is sent to https' grep -qE '^30[12] https://site\.fixwelldemo\.com/wp-login\.php' <<<"$(fact plain)"
+logs_are_clean 'logs of the https stack' "$(dc_https logs 2>&1)"
 
 if ((failures > 0)); then
     echo "$failures check(s) failed"
