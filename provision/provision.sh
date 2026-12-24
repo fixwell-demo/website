@@ -10,6 +10,9 @@ die() {
     printf 'provision: error: %s\n' "$1" >&2
     exit 1
 }
+# FIXWELL_IMMUTABLE=1 (the production image): the files are read-only, so they are only compared.
+immutable="${FIXWELL_IMMUTABLE:-}"
+mismatch() { die "image does not match the manifest: $1"; }
 
 for name in WP_HOME WP_ADMIN_USER WP_ADMIN_PASSWORD WP_ADMIN_EMAIL; do
     [[ -n "${!name:-}" ]] || die "$name is empty; run 'make env' and check .env"
@@ -66,6 +69,7 @@ log 'core version'
 core_pin="$(awk '!/^[[:space:]]*#/ && NF { print $1; exit }' "$dir/core.txt")"
 [[ -n "$core_pin" ]] || die 'core.txt names no version'
 if [[ "$(wp core version)" != "$core_pin" ]]; then
+    [[ "$immutable" != 1 ]] || mismatch "core.txt pins WordPress $core_pin, found $(wp core version)"
     # --force also allows a downgrade.
     wp core update --version="$core_pin" --force >/dev/null
 fi
@@ -101,6 +105,7 @@ for kind in theme plugin; do
             installed="$(wp "$kind" get "$slug" --field=version)"
         fi
         if [[ "$installed" != "$version" ]]; then
+            [[ "$immutable" != 1 ]] || mismatch "$kind $slug is '${installed:-missing}', ${kind}s.txt pins $version"
             wp "$kind" install "$slug" --version="$version" --force >/dev/null
         fi
         case "$status" in
@@ -121,6 +126,18 @@ for kind in theme plugin; do
         esac
     done 3<"$dir/${kind}s.txt"
 done
+# Nothing beyond the manifests either, so the default content step below finds nothing to delete.
+if [[ "$immutable" == 1 ]]; then
+    plugins="$(wp plugin list --fields=name,status --format=csv |
+        awk -F, 'NR > 1 && $2 != "must-use" && $2 != "dropin" { print $1 }')"
+    themes="$(wp theme list --field=name)"
+    for slug in $plugins; do
+        grep -q "^$slug " "$dir/plugins.txt" || mismatch "plugin $slug is not in plugins.txt"
+    done
+    for slug in $themes; do
+        [[ "$slug" == fixwell ]] || grep -q "^$slug " "$dir/themes.txt" || mismatch "theme $slug is not in themes.txt"
+    done
+fi
 # The project's own theme, mounted from the repository.
 wp theme is-active fixwell || wp theme activate fixwell >/dev/null
 
