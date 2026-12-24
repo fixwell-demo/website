@@ -124,6 +124,13 @@ no template file).
 A committed template file can also be imported into Elementor's template library with
 Elementor's own importer, for example `wp elementor library import <file>`.
 
+## Deployment
+
+The `main` branch is deployed to `https://site.fixwelldemo.com` as an immutable image: the code is
+read-only on the server and a new version is a new image. [docs/deploy.md](docs/deploy.md) describes
+how it works, the server's variables and the first deploy. `make test-image` tests the production
+image locally.
+
 ## Tests
 
 | File | What it checks |
@@ -132,9 +139,11 @@ Elementor's own importer, for example `wp elementor library import <file>`.
 | `tests/showcase.test.mjs` | `showcase.yml` against the hub's schema, the project name, unique skill slugs and that every path exists |
 | `tests/provision.test.sh` | The running site: pinned versions, options, the admin account, seeded content, menus, the Elementor pages and the kit colours. It is also run against a damaged site (drifted versions, address, password, author, menu, page summaries, Elementor page templates, a deleted template hash, a stray administrator), and checks that a second provisioning run repairs each one and changes nothing. Failure cases must stop provisioning: an invalid template, an unknown widget and a missing template file |
 | `tests/e2e/smoke.spec.ts` | In a browser at desktop (1280 px) and phone (375 px) widths: pages load without horizontal scroll and show the demo notice, the menu navigates and highlights the blog only inside it, the contact details and opening hours appear, search results describe pages by their summary, and the embedded view shows the notice and asks nothing of other hosts. It also checks the `noindex` meta tag and the `X-Robots-Tag` header, and that the phone menu is open without scripts or when the script fails to load |
+| `tests/deploy.test.sh` | The production image: `deploy/compose.yml` against the server's rules, what a visitor cannot reach, non-root and read-only containers, pinned versions, concurrent traffic, the repair of a broken installation, a restart, the nightly reset and a failing step in it, a missing or empty `.env`, an interrupted database initialisation, the https settings, no secret in any log, and the browser tests against the image |
 
-CI (`.github/workflows/ci.yml`) runs lint, these tests and the `composer audit` and
-`npm audit` dependency checks on every pull request.
+CI (`.github/workflows/ci.yml`) runs lint, these tests, the `composer audit` and `npm audit`
+dependency checks, and builds and tests the production image on every pull request. On `main` it
+also pushes the image and deploys it, once deploys are enabled.
 
 ## Configuration
 

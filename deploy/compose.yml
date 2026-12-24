@@ -1,0 +1,135 @@
+# Production stack on the shared server. The server refuses anything outside its allow list:
+# no published ports, bind mounts or build. ${…} is filled from /opt/fixwell/website/.env.
+
+x-app: &app
+  image: ghcr.io/fixwell-demo/website:${IMAGE_TAG:?}
+  env_file: .env
+  environment:
+    WP_HOME: https://site.fixwelldemo.com
+    WORDPRESS_DB_HOST: db
+    FIXWELL_IMMUTABLE: "1"
+  depends_on:
+    db:
+      condition: service_healthy
+  user: "33:33"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 512m
+  pids_limit: 200
+
+services:
+  website:
+    <<: *app
+    restart: unless-stopped
+    networks: [edge, internal]
+    tmpfs:
+      - /tmp
+      - /run/apache2:uid=33,gid=33,mode=0755
+      - /run/lock/apache2:uid=33,gid=33,mode=0755
+    volumes:
+      - uploads:/var/www/html/wp-content/uploads
+    healthcheck:
+      # A check starts with the container's configured environment, administrator variables
+      # included: env drops them before the script runs.
+      test: ["CMD", "env", "-u", "WP_ADMIN_USER", "-u", "WP_ADMIN_PASSWORD", "-u", "WP_ADMIN_EMAIL",
+        "/opt/fixwell/deploy/healthcheck.sh"]
+      interval: 5s
+      # Room for a busy moment: Traefik drops the site while it is unhealthy.
+      timeout: 10s
+      retries: 6
+      # The first start installs and seeds the site before Apache listens.
+      start_period: 150s
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=edge
+      - traefik.http.routers.website.rule=Host(`site.fixwelldemo.com`)
+      - traefik.http.routers.website.entrypoints=websecure
+      - traefik.http.routers.website.tls=true
+      - traefik.http.services.website.loadbalancer.server.port=8080
+
+  db:
+    image: mariadb:11.8.10
+    restart: unless-stopped
+    # No env_file: the database has no use for the salts or the administrator's password.
+    environment:
+      MARIADB_DATABASE: ${WORDPRESS_DB_NAME}
+      MARIADB_USER: ${WORDPRESS_DB_USER}
+      MARIADB_PASSWORD: ${WORDPRESS_DB_PASSWORD}
+      # root only from inside this container; its password is made up below and kept nowhere.
+      MARIADB_ROOT_HOST: localhost
+    # Runs before the image's own entrypoint, for two cases that would spoil the volume for good:
+    #  - an empty variable: MariaDB would initialise without the application's user;
+    #  - a first initialisation stopped half-way: the image sees the directory and never finishes.
+    # The marker is set only on an empty data directory and removed by a script that the image
+    # runs after the database and user exist, before the server listens. Only a marked directory,
+    # which has never served a client, is ever emptied.
+    entrypoint:
+      - bash
+      - -c
+      - |
+        set -euo pipefail
+        empty=''
+        for name in MARIADB_DATABASE MARIADB_USER MARIADB_PASSWORD; do
+          [[ -n "$${!name:-}" ]] || empty+=" $$name"
+        done
+        if [[ -n "$$empty" ]]; then
+          echo "db: empty:$$empty; fill .env" >&2
+          exit 1
+        fi
+        data=/var/lib/mysql
+        marker="$$data/.fixwell-initialising"
+        if [[ -e "$$marker" ]]; then
+          echo 'db: the first initialisation did not finish; starting over' >&2
+          find "$$data" -mindepth 1 ! -path "$$marker" -delete
+        elif [[ -z "$$(ls -A "$$data")" ]]; then
+          : >"$$marker"
+          sync
+        fi
+        # Sourced by the image's entrypoint, only while it initialises.
+        # Two commands, so that a failed rm stops the start: a marker left behind must never serve.
+        echo 'rm -f /var/lib/mysql/.fixwell-initialising; sync' >/docker-entrypoint-initdb.d/initialised.sh
+        MARIADB_ROOT_PASSWORD="$$(head -c 32 /dev/urandom | base64)"
+        export MARIADB_ROOT_PASSWORD
+        exec docker-entrypoint.sh mariadbd
+      - db-entrypoint
+    networks: [internal]
+    user: "999:999"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 200
+    tmpfs:
+      - /tmp
+      - /run/mysqld:uid=999,gid=999,mode=0755
+      - /docker-entrypoint-initdb.d:uid=999,gid=999,mode=0700
+    volumes:
+      - db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  # Run nightly by the server: restores the fixtures and exits.
+  reset:
+    <<: *app
+    profiles: [reset]
+    command: ["/opt/fixwell/deploy/reset.sh"]
+    restart: "no"
+    networks: [internal]
+    tmpfs:
+      - /tmp
+    volumes:
+      - uploads:/var/www/html/wp-content/uploads
+
+networks:
+  edge:
+    external: true
+  internal: {}
+
+volumes:
+  db: {}
+  uploads: {}

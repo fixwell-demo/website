@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help env deps up provision down reset wp export-templates lint test
+.PHONY: help env deps up provision down reset wp export-templates lint test image test-image
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-17s %s\n", $$1, $$2}'
@@ -51,12 +51,9 @@ export-templates: ## Write the Elementor pages back to provision/elementor/templ
 
 lint: env vendor/.installed ## Check the PHP, the shell scripts and the Compose file
 	vendor/bin/phpcs
-	@if command -v shellcheck >/dev/null 2>&1; then \
-		set -x; shellcheck bin/*.sh provision/*.sh tests/*.sh; \
-	else \
-		set -x; docker run --rm -v "$(CURDIR)/bin:/mnt/bin:ro" -v "$(CURDIR)/provision:/mnt/provision:ro" \
-			-v "$(CURDIR)/tests:/mnt/tests:ro" koalaman/shellcheck:v0.12.0 bin/*.sh provision/*.sh tests/*.sh; \
-	fi
+	docker run --rm -v "$(CURDIR)/bin:/mnt/bin:ro" -v "$(CURDIR)/provision:/mnt/provision:ro" \
+		-v "$(CURDIR)/tests:/mnt/tests:ro" -v "$(CURDIR)/deploy:/mnt/deploy:ro" \
+		koalaman/shellcheck:v0.12.0 bin/*.sh provision/*.sh tests/*.sh deploy/*.sh
 	docker compose config -q
 
 test: deps ## Run all checks
@@ -67,3 +64,12 @@ test: deps ## Run all checks
 	$(MAKE) provision
 	tests/provision.test.sh
 	WP_HOME="$$(sed -n 's/^WP_HOME=//p' .env)" npx playwright test
+
+# CI sets the commit SHA.
+IMAGE_TAG ?= local
+
+image: ## Build the production image
+	docker build -f deploy/Dockerfile -t ghcr.io/fixwell-demo/website:$(IMAGE_TAG) .
+
+test-image: image ## Start the production image and check it (needs node_modules)
+	tests/deploy.test.sh

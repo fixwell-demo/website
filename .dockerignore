@@ -1,0 +1,14 @@
+# Allow list: only what deploy/Dockerfile copies. .env, .git and the tests never reach the build.
+*
+!deploy
+!provision
+!wp-content/mu-plugins
+!wp-content/themes/fixwell
+# The Elementor pages take their content from provision/elementor/templates.
+provision/content/pages/home.html
+provision/content/pages/services.html
+provision/content/pages/about.html
+provision/content/pages/contact.html
+**/.DS_Store
+**/.env
+**/.env.*

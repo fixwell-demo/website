@@ -25,6 +25,8 @@ wp-content/plugins/*
 wp-content/themes/*
 !wp-content/themes/fixwell/
 wp-config.php
+# The production file reads everything from the environment.
+!deploy/wp-config.php
 *.sql
 *.sql.gz
 

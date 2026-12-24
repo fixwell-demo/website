@@ -10,6 +10,9 @@ die() {
     printf 'provision: error: %s\n' "$1" >&2
     exit 1
 }
+# FIXWELL_IMMUTABLE=1 (the production image): the files are read-only, so they are only compared.
+immutable="${FIXWELL_IMMUTABLE:-}"
+mismatch() { die "image does not match the manifest: $1"; }
 
 for name in WP_HOME WP_ADMIN_USER WP_ADMIN_PASSWORD WP_ADMIN_EMAIL; do
     [[ -n "${!name:-}" ]] || die "$name is empty; run 'make env' and check .env"
@@ -44,6 +47,32 @@ until [[ -f /var/www/html/wp-config.php ]] && db_error="$(wp db check 2>&1)"; do
     sleep 3
 done
 
+# A start stopped inside the install leaves tables without an installed site, or a site without an
+# administrator, and no later run could complete either. Nothing in such a database is worth keeping.
+# Only an answer from the database may lead to the reset. Not `wp core is-installed` or `wp user
+# list`: WordPress reports "no" and "none" for a query that failed.
+ask() { wp db query "$1" --skip-column-names || die 'cannot read the database; not touching it'; }
+if [[ "$immutable" == 1 ]]; then
+    tables="$(ask 'SHOW TABLES')"
+    if [[ -n "$tables" ]]; then
+        complete=1
+        for table in wp_options wp_users wp_usermeta; do
+            grep -qx "$table" <<<"$tables" || complete=0
+        done
+        if ((complete)); then
+            siteurls="$(ask "SELECT COUNT(*) FROM wp_options WHERE option_name = 'siteurl'")"
+            administrators="$(ask "SELECT COUNT(*) FROM wp_users u JOIN wp_usermeta m ON m.user_id = u.ID
+                WHERE m.meta_key = 'wp_capabilities' AND m.meta_value LIKE '%\"administrator\"%'")"
+            ((siteurls > 0 && administrators > 0)) || complete=0
+        fi
+        if ((!complete)); then
+            log 'incomplete installation: starting it again'
+            # Not `db clean`: that loads WordPress, which cannot start on a half-installed database.
+            wp db reset --yes >/dev/null
+        fi
+    fi
+fi
+
 log 'core install'
 if ! wp core is-installed; then
     wp core install --title='Fixwell Home Services' --admin_user="$WP_ADMIN_USER" \
@@ -55,7 +84,9 @@ log 'administrator'
 administrators="$(wp user list --role=administrator --field=user_login)"
 if [[ "$administrators" != "$WP_ADMIN_USER" ]]; then
     unexpected="$(grep -vxF -- "$WP_ADMIN_USER" <<<"$administrators" | paste -sd ' ' -)" || true
-    die "'$WP_ADMIN_USER' must be the only administrator (unexpected: ${unexpected:-none}); run 'make reset'"
+    remedy="run 'make reset'"
+    [[ "$immutable" != 1 ]] || remedy="run 'docker compose run --rm -T reset' on the server"
+    die "'$WP_ADMIN_USER' must be the only administrator (unexpected: ${unexpected:-none}); $remedy"
 fi
 # The author archive answers by user ID, and by default it is named after the login.
 wp user update "$WP_ADMIN_USER" --user_pass="$WP_ADMIN_PASSWORD" --user_email="$WP_ADMIN_EMAIL" \
@@ -66,6 +97,7 @@ log 'core version'
 core_pin="$(awk '!/^[[:space:]]*#/ && NF { print $1; exit }' "$dir/core.txt")"
 [[ -n "$core_pin" ]] || die 'core.txt names no version'
 if [[ "$(wp core version)" != "$core_pin" ]]; then
+    [[ "$immutable" != 1 ]] || mismatch "core.txt pins WordPress $core_pin, found $(wp core version)"
     # --force also allows a downgrade.
     wp core update --version="$core_pin" --force >/dev/null
 fi
@@ -101,6 +133,7 @@ for kind in theme plugin; do
             installed="$(wp "$kind" get "$slug" --field=version)"
         fi
         if [[ "$installed" != "$version" ]]; then
+            [[ "$immutable" != 1 ]] || mismatch "$kind $slug is '${installed:-missing}', ${kind}s.txt pins $version"
             wp "$kind" install "$slug" --version="$version" --force >/dev/null
         fi
         case "$status" in
@@ -121,6 +154,18 @@ for kind in theme plugin; do
         esac
     done 3<"$dir/${kind}s.txt"
 done
+# Nothing beyond the manifests either, so the default content step below finds nothing to delete.
+if [[ "$immutable" == 1 ]]; then
+    plugins="$(wp plugin list --fields=name,status --format=csv |
+        awk -F, 'NR > 1 && $2 != "must-use" && $2 != "dropin" { print $1 }')"
+    themes="$(wp theme list --field=name)"
+    for slug in $plugins; do
+        grep -q "^$slug " "$dir/plugins.txt" || mismatch "plugin $slug is not in plugins.txt"
+    done
+    for slug in $themes; do
+        [[ "$slug" == fixwell ]] || grep -q "^$slug " "$dir/themes.txt" || mismatch "theme $slug is not in themes.txt"
+    done
+fi
 # The project's own theme, mounted from the repository.
 wp theme is-active fixwell || wp theme activate fixwell >/dev/null
 
