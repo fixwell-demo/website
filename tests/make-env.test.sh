@@ -83,6 +83,67 @@ output_is_clean() {
 }
 check "output of both runs contains no generated value" output_is_clean
 
+# --production writes the .env of the server: exactly these names, secrets generated.
+salts=(WORDPRESS_AUTH_KEY WORDPRESS_SECURE_AUTH_KEY WORDPRESS_LOGGED_IN_KEY WORDPRESS_NONCE_KEY
+  WORDPRESS_AUTH_SALT WORDPRESS_SECURE_AUTH_SALT WORDPRESS_LOGGED_IN_SALT WORDPRESS_NONCE_SALT)
+server_names=(WORDPRESS_DB_NAME WORDPRESS_DB_USER WORDPRESS_DB_PASSWORD
+  WP_ADMIN_USER WP_ADMIN_PASSWORD WP_ADMIN_EMAIL "${salts[@]}")
+env_file="$tmp/server.env"
+
+run_production() { # log prefix, extra arguments...
+  local prefix="$1"
+  shift
+  bash "$tmp/bin/make-env.sh" --production "$@" >"$prefix.out" 2>"$prefix.err"
+}
+
+check "production run exits 0" run_production "$tmp/server1" "$env_file"
+if [[ ! -f "$env_file" ]]; then
+  echo "FAIL production run creates the file"
+  exit 1
+fi
+check "production file mode is 600" test "$(file_mode "$env_file")" = 600
+names="$(sed -n 's/^\([A-Z_]*\)=.*/\1/p' "$env_file" | sort)"
+check "production file has exactly the server's variables" \
+  test "$names" = "$(printf '%s\n' "${server_names[@]}" | sort)"
+check "production file has nothing else" test "$(wc -l <"$env_file")" -eq "${#server_names[@]}"
+for key in "${salts[@]}"; do
+  value="$(value_of "$key")"
+  check "$key is 64 URL-safe characters" grep -qxE '[A-Za-z0-9_-]{64}' <<<"$value"
+  check "$key is in .env.example, empty" grep -qx "$key=" "$repo/.env.example"
+done
+production_secrets=(WORDPRESS_DB_PASSWORD WP_ADMIN_PASSWORD "${salts[@]}")
+for key in WORDPRESS_DB_PASSWORD WP_ADMIN_PASSWORD; do
+  value="$(value_of "$key")"
+  check "production $key has at least 32 characters" test "${#value}" -ge 32
+done
+distinct="$(for key in "${production_secrets[@]}"; do value_of "$key"; done | sort -u | wc -l)"
+check "production secrets are all different" test "$distinct" -eq "${#production_secrets[@]}"
+check "production database name" test "$(value_of WORDPRESS_DB_NAME)" = wordpress
+check "production database user" test "$(value_of WORDPRESS_DB_USER)" = fixwell_wp
+check "production admin user" test "$(value_of WP_ADMIN_USER)" = fixwell-admin
+check "production admin email" test "$(value_of WP_ADMIN_EMAIL)" = admin@example.com
+check "production run prints only the path" test "$(cat "$tmp/server1.out" "$tmp/server1.err")" = "$env_file"
+
+before="$(cksum <"$env_file")"
+check "second production run exits 0" run_production "$tmp/server2" "$env_file"
+check "second production run leaves the file unchanged" test "$(cksum <"$env_file")" = "$before"
+
+production_output_is_clean() {
+  local key value
+  for key in "${production_secrets[@]}"; do
+    value="$(value_of "$key")"
+    [[ -n "$value" ]] || return 1
+    if grep -qF -- "$value" "$tmp"/server[12].{out,err}; then
+      return 1
+    fi
+  done
+}
+check "production output contains no generated value" production_output_is_clean
+
+check "default path is .env.production" run_production "$tmp/server3"
+check "default path holds the file" test -f "$tmp/.env.production"
+check "unknown argument is refused" bash -c '! bash "$1" --nonsense >/dev/null 2>&1' _ "$tmp/bin/make-env.sh"
+
 if ((failures > 0)); then
   echo "$failures check(s) failed"
   exit 1
