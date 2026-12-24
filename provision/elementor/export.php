@@ -52,7 +52,8 @@ function fixwell_export_page( $slug ) {
 			'page_settings' => $data['settings'],
 			'version'       => \Elementor\DB::DB_VERSION,
 			'title'         => $page->post_title,
-			'type'          => $document->get_template_type(),
+			// The library type, not the page's own, so that wp-admin can import the file.
+			'type'          => 'page',
 		),
 		JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
 	);
