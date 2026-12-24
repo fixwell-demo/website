@@ -52,7 +52,43 @@ services:
       MARIADB_DATABASE: ${WORDPRESS_DB_NAME}
       MARIADB_USER: ${WORDPRESS_DB_USER}
       MARIADB_PASSWORD: ${WORDPRESS_DB_PASSWORD}
-      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+      # root only from inside this container; its password is made up below and kept nowhere.
+      MARIADB_ROOT_HOST: localhost
+    # Runs before the image's own entrypoint, for two cases that would spoil the volume for good:
+    #  - an empty variable: MariaDB would initialise without the application's user;
+    #  - a first initialisation stopped half-way: the image sees the directory and never finishes.
+    # The marker is set only on an empty data directory and removed by a script that the image
+    # runs after the database and user exist, before the server listens. Only a marked directory,
+    # which has never served a client, is ever emptied.
+    entrypoint:
+      - bash
+      - -c
+      - |
+        set -euo pipefail
+        empty=''
+        for name in MARIADB_DATABASE MARIADB_USER MARIADB_PASSWORD; do
+          [[ -n "$${!name:-}" ]] || empty+=" $$name"
+        done
+        if [[ -n "$$empty" ]]; then
+          echo "db: empty:$$empty; fill .env" >&2
+          exit 1
+        fi
+        data=/var/lib/mysql
+        marker="$$data/.fixwell-initialising"
+        if [[ -e "$$marker" ]]; then
+          echo 'db: the first initialisation did not finish; starting over' >&2
+          find "$$data" -mindepth 1 ! -path "$$marker" -delete
+        elif [[ -z "$$(ls -A "$$data")" ]]; then
+          : >"$$marker"
+          sync
+        fi
+        # Sourced by the image's entrypoint, only while it initialises.
+        # Two commands, so that a failed rm stops the start: a marker left behind must never serve.
+        echo 'rm -f /var/lib/mysql/.fixwell-initialising; sync' >/docker-entrypoint-initdb.d/initialised.sh
+        MARIADB_ROOT_PASSWORD="$$(head -c 32 /dev/urandom | base64)"
+        export MARIADB_ROOT_PASSWORD
+        exec docker-entrypoint.sh mariadbd
+      - db-entrypoint
     networks: [internal]
     user: "999:999"
     read_only: true
@@ -63,6 +99,7 @@ services:
     tmpfs:
       - /tmp
       - /run/mysqld:uid=999,gid=999,mode=0755
+      - /docker-entrypoint-initdb.d:uid=999,gid=999,mode=0700
     volumes:
       - db:/var/lib/mysql
     healthcheck:
