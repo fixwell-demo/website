@@ -42,3 +42,4 @@ if ( ! is_readable( FIXWELL_CONNECT_DIR . '/vendor/autoload.php' ) ) {
 require FIXWELL_CONNECT_DIR . '/vendor/autoload.php';
 
 // The plugin's hooks are registered from here.
+( new Fixwell\Connect\Plugin() )->register();

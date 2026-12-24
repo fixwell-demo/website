@@ -1,0 +1,305 @@
+# Copyright (C) 2026 Andrei Hurjui
+# This file is distributed under the MIT.
+msgid ""
+msgstr ""
+"Content-Transfer-Encoding: 8bit\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"MIME-Version: 1.0\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"POT-Creation-Date: 2026-12-24T23:25:46+00:00\n"
+"Project-Id-Version: Fixwell Connect 0.1.0\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/fixwell-connect\n"
+"X-Domain: fixwell-connect\n"
+"X-Generator: WP-CLI 3.0.1\n"
+
+#. Plugin Name of the plugin
+#: fixwell-connect.php:3
+msgid "Fixwell Connect"
+msgstr ""
+
+#. Description of the plugin
+#: fixwell-connect.php:4
+msgid "Stores contact form inquiries and sends them to other systems as signed webhooks."
+msgstr ""
+
+#. Author of the plugin
+#: fixwell-connect.php:8
+msgid "Andrei Hurjui"
+msgstr ""
+
+#: fixwell-connect.php:34
+msgid "Fixwell Connect is not running: its dependencies are not installed. Run \"composer install\" in the plugin directory."
+msgstr ""
+
+#: src/Form/ContactForm.php:153
+msgid "Leave this field empty"
+msgstr ""
+
+#: src/Form/ContactForm.php:157
+#: src/Form/ContactForm.php:378
+#: src/Inquiry/InquiryPostType.php:131
+msgid "Name"
+msgstr ""
+
+#: src/Form/ContactForm.php:158
+#: src/Form/ContactForm.php:379
+#: src/Inquiry/InquiryPostType.php:132
+msgid "E-mail"
+msgstr ""
+
+#: src/Form/ContactForm.php:159
+#: src/Form/ContactForm.php:380
+#: src/Inquiry/InquiryPostType.php:133
+msgid "Phone"
+msgstr ""
+
+#: src/Form/ContactForm.php:164
+#: src/Form/ContactForm.php:382
+#: src/Inquiry/InquiryPostType.php:135
+msgid "Preferred date"
+msgstr ""
+
+#: src/Form/ContactForm.php:174
+#: src/Form/ContactForm.php:383
+#: src/Inquiry/InquiryPostType.php:136
+msgid "Postcode"
+msgstr ""
+
+#: src/Form/ContactForm.php:178
+msgid "Send request"
+msgstr ""
+
+#: src/Form/ContactForm.php:195
+msgid "Thank you. Your request has been received."
+msgstr ""
+
+#: src/Form/ContactForm.php:196
+msgid "Your request was not sent. Please check the form and try again."
+msgstr ""
+
+#: src/Form/ContactForm.php:197
+msgid "The demo limit for your connection is reached. Please try again in an hour."
+msgstr ""
+
+#: src/Form/ContactForm.php:198
+msgid "The demo limit for today is reached. Please try again tomorrow."
+msgstr ""
+
+#: src/Form/ContactForm.php:199
+msgid "Your request could not be sent. Please reload the page and try again."
+msgstr ""
+
+#: src/Form/ContactForm.php:253
+msgid "Plumbing"
+msgstr ""
+
+#: src/Form/ContactForm.php:254
+msgid "Electrical"
+msgstr ""
+
+#: src/Form/ContactForm.php:255
+msgid "Cleaning"
+msgstr ""
+
+#: src/Form/ContactForm.php:256
+msgid "Appliance repair"
+msgstr ""
+
+#: src/Form/ContactForm.php:257
+msgid "Something else"
+msgstr ""
+
+#: src/Form/ContactForm.php:260
+#: src/Form/ContactForm.php:381
+#: src/Inquiry/InquiryPostType.php:134
+msgid "Service"
+msgstr ""
+
+#: src/Form/ContactForm.php:263
+msgid "Choose a service"
+msgstr ""
+
+#: src/Form/ContactForm.php:279
+msgid "How can we help?"
+msgstr ""
+
+#: src/Form/ContactForm.php:297
+msgid "I agree that my request is stored and sent to the company's systems."
+msgstr ""
+
+#: src/Form/ContactForm.php:298
+#: src/Form/ContactForm.php:342
+msgid "(required)"
+msgstr ""
+
+#: src/Form/ContactForm.php:342
+msgid "(optional)"
+msgstr ""
+
+#: src/Form/ContactForm.php:384
+#: src/Inquiry/InquiryPostType.php:137
+msgid "Message"
+msgstr ""
+
+#: src/Form/ContactForm.php:385
+msgid "Consent"
+msgstr ""
+
+#: src/Form/ContactForm.php:388
+msgid "this field is required."
+msgstr ""
+
+#: src/Form/ContactForm.php:389
+msgid "this is too long."
+msgstr ""
+
+#: src/Form/ContactForm.php:390
+msgid "this value is not accepted."
+msgstr ""
+
+#: src/Form/ContactForm.php:391
+msgid "enter an e-mail address like name@example.com."
+msgstr ""
+
+#: src/Form/ContactForm.php:392
+msgid "enter a valid date."
+msgstr ""
+
+#: src/Form/ContactForm.php:393
+msgid "choose today or a later day."
+msgstr ""
+
+#: src/Form/ContactForm.php:394
+msgid "choose a day within a year from today."
+msgstr ""
+
+#: src/Inquiry/InquiryPostType.php:49
+msgid "Inquiries"
+msgstr ""
+
+#: src/Inquiry/InquiryPostType.php:50
+msgid "Inquiry"
+msgstr ""
+
+#: src/Inquiry/InquiryPostType.php:51
+msgid "No inquiries yet."
+msgstr ""
+
+#: src/Rest/DemoReceiverController.php:74
+msgid "The body is too large."
+msgstr ""
+
+#: src/Rest/DemoReceiverController.php:91
+msgid "The request is not signed correctly."
+msgstr ""
+
+#: src/Rest/DemoReceiverController.php:105
+msgid "The body is not an event."
+msgstr ""
+
+#: src/Rest/DemoReceiverController.php:111
+msgid "This delivery was already received."
+msgstr ""
+
+#: src/Rest/InquiriesController.php:61
+msgid "Only administrators may read inquiries."
+msgstr ""
+
+#: src/Settings/SettingsPage.php:112
+msgid "You are not allowed to do this."
+msgstr ""
+
+#: src/Settings/SettingsPage.php:142
+msgid "You are not allowed to see this page."
+msgstr ""
+
+#: src/Settings/SettingsPage.php:154
+msgid "The test event was handed to delivery. Its result is in the runs below."
+msgstr ""
+
+#: src/Settings/SettingsPage.php:157
+msgid "Status"
+msgstr ""
+
+#: src/Settings/SettingsPage.php:161
+msgid "Receiver"
+msgstr ""
+
+#: src/Settings/SettingsPage.php:166
+#: src/Settings/SettingsPage.php:178
+msgid "not configured"
+msgstr ""
+
+#. translators: %s: host name of the receiver.
+#: src/Settings/SettingsPage.php:169
+#, php-format
+msgid "configured (%s)"
+msgstr ""
+
+#: src/Settings/SettingsPage.php:177
+msgid "Secret"
+msgstr ""
+
+#: src/Settings/SettingsPage.php:178
+msgid "configured"
+msgstr ""
+
+#: src/Settings/SettingsPage.php:181
+msgid "Submission limits"
+msgstr ""
+
+#. translators: 1: submissions per visitor and hour, 2: submissions per day.
+#: src/Settings/SettingsPage.php:185
+#, php-format
+msgid "%1$d per visitor and hour, %2$d per day for the whole site"
+msgstr ""
+
+#: src/Settings/SettingsPage.php:190
+msgid "Public runs address"
+msgstr ""
+
+#: src/Settings/SettingsPage.php:198
+msgid "Sentence under the form"
+msgstr ""
+
+#: src/Settings/SettingsPage.php:203
+msgid "Test"
+msgstr ""
+
+#: src/Settings/SettingsPage.php:207
+msgid "Send a test event"
+msgstr ""
+
+#: src/Settings/SettingsPage.php:210
+msgid "Last runs"
+msgstr ""
+
+#: src/Settings/SettingsPage.php:222
+msgid "No runs yet."
+msgstr ""
+
+#: src/Settings/SettingsPage.php:229
+msgid "Time (UTC)"
+msgstr ""
+
+#: src/Settings/SettingsPage.php:230
+msgid "Sent"
+msgstr ""
+
+#: src/Settings/SettingsPage.php:231
+msgid "Answer"
+msgstr ""
+
+#: src/Settings/SettingsPage.php:232
+msgid "Milliseconds"
+msgstr ""
+
+#: src/Settings/SettingsPage.php:233
+msgid "Result"
+msgstr ""
+
+#: src/Settings/SettingsPage.php:255
+msgid "This is a demo site. Please do not enter real personal data."
+msgstr ""
