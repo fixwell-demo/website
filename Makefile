@@ -28,8 +28,8 @@ PLAYWRIGHT_INSTALL_ARGS ?=
 deps: vendor/.installed node_modules/.installed $(PLUGIN_DIR)/vendor/.installed ## Install the development tools
 	npx playwright install $(PLAYWRIGHT_INSTALL_ARGS) chromium
 
-up: env ## Start WordPress and the database
-	docker compose up -d --wait db wordpress
+up: env ## Start WordPress, the database and the mock receiver
+	docker compose up -d --wait db wordpress mock-receiver
 
 provision: ## Install and configure the site
 	docker compose run --rm wpcli bash /provision/provision.sh
@@ -93,7 +93,9 @@ test: deps ## Run all checks
 	$(MAKE) test-php
 	$(MAKE) provision
 	tests/provision.test.sh
-	WP_HOME="$$(sed -n 's/^WP_HOME=//p' .env)" npx playwright test
+	port="$$(sed -n 's/^MOCK_RECEIVER_PORT=//p' .env)"; \
+	WP_HOME="$$(sed -n 's/^WP_HOME=//p' .env)" MOCK_RECEIVER_URL="http://127.0.0.1:$${port:-8081}" \
+		npx playwright test
 
 # CI sets the commit SHA.
 IMAGE_TAG ?= local
