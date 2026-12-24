@@ -117,8 +117,9 @@ Only free Elementor widgets are used.
 3. Commit the template files that changed.
 
 **Adding a page:** add a row marked `elementor` to `provision/content/pages.tsv`, create the page with that
-slug and build it in the editor, run `make export-templates`, then commit the new template (provisioning
-stops while an `elementor` row has no template file).
+slug and build it in the editor, run `make export-templates`, update the page lists in
+`tests/provision.test.sh`, then commit the new template (provisioning stops while an `elementor` row has
+no template file).
 
 A committed template file can also be imported into Elementor's template library with
 Elementor's own importer, for example `wp elementor library import <file>`.
