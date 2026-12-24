@@ -49,7 +49,7 @@ services:
       - traefik.http.services.website.loadbalancer.server.port=8080
 
   db:
-    image: mariadb:11.8.10
+    image: mariadb:13.1.2
     restart: unless-stopped
     # No env_file: the database has no use for the salts or the administrator's password.
     environment:
