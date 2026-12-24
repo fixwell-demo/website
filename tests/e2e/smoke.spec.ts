@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test';
 
 const pages = [
-  { path: '/', heading: 'Home repairs done right, the first time', level: 2 },
+  { path: '/', heading: 'Home repairs done right, the first time', level: 1 },
   { path: '/services/', heading: 'Services', level: 1 },
-  { path: '/about/', heading: 'About', level: 1 },
-  { path: '/contact/', heading: 'Contact', level: 1 },
+  { path: '/about/', heading: 'About Fixwell', level: 1 },
+  { path: '/contact/', heading: 'Contact us', level: 1 },
 ];
 
 for (const { path, heading, level } of pages) {

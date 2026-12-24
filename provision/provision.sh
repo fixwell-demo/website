@@ -158,7 +158,10 @@ seed() { # type, slug, title, extra wp post create argument
         fi
         return 0
     fi
-    wp post create "$dir/content/$1s/$2.html" --post_type="$1" --post_status=publish \
+    # A page with an Elementor template gets its content from the elementor step below.
+    local -a content=()
+    [[ -f "$dir/elementor/templates/$2.json" ]] || content=("$dir/content/$1s/$2.html")
+    wp post create "${content[@]}" --post_type="$1" --post_status=publish \
         --post_name="$2" --post_title="$3" --post_author="$author" "$4" >/dev/null
 }
 while IFS=$'\t' read -r -u 3 slug title order || [[ -n "$slug" ]]; do
@@ -167,6 +170,11 @@ done 3<"$dir/content/pages.tsv"
 while IFS=$'\t' read -r -u 3 slug title date || [[ -n "$slug" ]]; do
     seed post "$slug" "$title" --post_date="$date 09:00:00"
 done 3<"$dir/content/posts.tsv"
+
+# Before the ownership step: the library templates are created by the administrator.
+log 'elementor'
+# --user: without one Elementor refuses to save and WordPress filters the content.
+wp eval-file "$dir/elementor/apply.php" --user="$WP_ADMIN_USER"
 
 log 'content ownership'
 # Plugins publish posts of their own (Elementor's default kit) as the first user, and any

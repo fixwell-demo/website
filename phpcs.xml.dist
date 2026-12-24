@@ -4,6 +4,7 @@
 
 	<file>wp-content/mu-plugins</file>
 	<file>wp-content/themes/fixwell</file>
+	<file>provision/elementor</file>
 	<!-- Enabled by later slices: PHPCS fails on a path that does not exist. -->
 	<!-- <file>wp-content/plugins/fixwell-connect</file> -->
 

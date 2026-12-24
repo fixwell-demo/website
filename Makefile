@@ -1,8 +1,8 @@
 .DEFAULT_GOAL := help
-.PHONY: help env deps up provision down reset wp lint test
+.PHONY: help env deps up provision down reset wp export-templates lint test
 
 help: ## List the targets
-	@grep -E '^[a-z]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-17s %s\n", $$1, $$2}'
 
 env: ## Create .env with random secrets (never overwrites)
 	bin/make-env.sh
@@ -38,6 +38,14 @@ reset: env ## Delete all data, then start and provision again
 
 wp: ## Run WP-CLI: make wp cmd="plugin list"
 	docker compose run --rm wpcli wp $(cmd)
+
+export-templates: ## Write the Elementor pages back to provision/elementor/templates
+	@set -e; for file in provision/elementor/templates/*.json; do \
+		json="$$(docker compose --progress quiet run --rm -T wpcli \
+			wp eval-file /provision/elementor/export.php "$$(basename "$$file" .json)")"; \
+		printf '%s\n' "$$json" >"$$file"; \
+		echo "exported $$file"; \
+	done
 
 lint: env vendor/.installed ## Check the PHP, the shell scripts and the Compose file
 	vendor/bin/phpcs

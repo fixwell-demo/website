@@ -8,6 +8,11 @@ cd "$(dirname "$0")/.."
 wpcli() { docker compose --progress quiet run --rm -T wpcli "$@"; }
 wp() { wpcli wp "$@"; }
 provision() { wpcli bash /provision/provision.sh; }
+# The pages whose Elementor template is committed in provision/elementor/templates.
+template_slugs=(home services about contact)
+file_hash() {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{ print $1 }'
+}
 # Runs inside the container, where the expected password already is, so it is never read or printed here.
 admin_password_matches() {
     # shellcheck disable=SC2016 # the container's shell expands these
@@ -76,6 +81,39 @@ foreach ( array( 'post' => 'hello-world', 'page' => 'sample-page' ) as $type => 
 
 $fact( 'admin_login_exists', username_exists( 'admin' ) ? 'yes' : 'no' );
 $fact( 'administrators', count( get_users( array( 'role' => 'administrator' ) ) ) );
+
+foreach ( array( 'home', 'services', 'about', 'contact' ) as $slug ) {
+    $page = get_page_by_path( $slug );
+    $id   = $page ? $page->ID : 0;
+    $fact( "elementor.$slug.edit_mode", get_post_meta( $id, '_elementor_edit_mode', true ) );
+    $fact( "elementor.$slug.page_template", get_post_meta( $id, '_wp_page_template', true ) );
+    $fact( "elementor.$slug.hash", get_post_meta( $id, '_fixwell_template_hash', true ) );
+    $fact( "elementor.$slug.modified", $page ? $page->post_modified_gmt : '' );
+}
+$library = get_posts(
+    array(
+        'post_type'   => 'elementor_library',
+        'post_status' => 'any',
+        'numberposts' => -1,
+        'meta_key'    => '_fixwell_template_slug',
+    )
+);
+$fact( 'library_count', count( $library ) );
+$slugs = array_map(
+    static function ( $item ) {
+        return get_post_meta( $item->ID, '_fixwell_template_slug', true );
+    },
+    $library
+);
+sort( $slugs );
+$fact( 'library_slugs', implode( ' ', $slugs ) );
+$kit_id = (int) get_option( 'elementor_active_kit' );
+$kit    = get_post_meta( $kit_id, '_elementor_page_settings', true );
+foreach ( (array) ( $kit['system_colors'] ?? array() ) as $color ) {
+    $fact( 'kit.color.' . $color['_id'], $color['color'] );
+}
+$fact( 'kit.container_width', $kit['container_width']['size'] ?? '' );
+$fact( 'google_fonts', class_exists( '\Elementor\Fonts' ) && ! \Elementor\Fonts::is_google_fonts_enabled() ? 'disabled' : 'enabled' );
 
 $locations = get_nav_menu_locations();
 foreach ( array( 'primary' => 'menu-1', 'footer' => 'menu-2' ) as $name => $location ) {
@@ -161,13 +199,69 @@ for path in "/?author=$admin_id" "/author/$admin_login/"; do
     fi
 done
 
+# Elementor pages and kit
+for slug in "${template_slugs[@]}"; do
+    file="provision/elementor/templates/$slug.json"
+    want_hash="$([[ -f "$file" ]] && file_hash "$file")" || want_hash=''
+    check "$slug is built with Elementor" builder "$(fact "elementor.$slug.edit_mode")"
+    check "$slug uses the full-width template" elementor_header_footer "$(fact "elementor.$slug.page_template")"
+    check "$slug carries the hash of its template file" "${want_hash:-missing}" "$(fact "elementor.$slug.hash")"
+done
+check 'one library template per page' 4 "$(fact library_count)"
+check 'library templates belong to the four pages' 'about contact home services' "$(fact library_slugs)"
+check 'kit primary colour' '#0B6E6E' "$(fact kit.color.primary)"
+check 'kit container width' 1140 "$(fact kit.container_width)"
+check 'Google Fonts are disabled' disabled "$(fact google_fonts)"
+
+# A failed export prints nothing to stdout, so it differs too.
+for slug in "${template_slugs[@]}"; do
+    if diff <(wp eval-file /provision/elementor/export.php "$slug") "provision/elementor/templates/$slug.json"; then
+        ok "exporting $slug reproduces its template file"
+    else
+        fail "exporting $slug reproduces its template file"
+    fi
+done
+
+modified() {
+    local slug
+    for slug in "${template_slugs[@]}"; do
+        printf '%s=%s ' "$slug" "$(fact "elementor.$slug.modified")"
+    done
+}
+
 # Idempotency
+modified_before="$(modified)"
+# post_modified has a resolution of one second.
+sleep 1
 counts() { printf 'pages=%s posts=%s menu_items=%s/%s users=%s' "$(fact page_count)" "$(fact post_count)" "$(fact menu.primary.items)" "$(fact menu.footer.items)" "$(fact user_count)"; }
 before="$(counts)"
 if output="$(provision 2>&1)"; then ok 'second run exits 0'; else fail 'second run exits 0'; printf '%s\n' "$output"; fi
 facts="$(collect)" || fail 'site facts can be read after the second run'
 # The non-empty guard keeps two failed reads from comparing as equal.
 if [[ -n "$(fact page_count)" ]]; then check 'second run creates nothing' "$before" "$(counts)"; else fail 'second run creates nothing'; fi
+if [[ "$output" == *'elementor: 0 changes'* ]]; then ok 'second run changes nothing in Elementor'; else fail 'second run changes nothing in Elementor'; printf '%s\n' "$output"; fi
+if [[ -n "$(fact elementor.home.modified)" ]]; then check 'second run does not save the pages again' "$modified_before" "$(modified)"; else fail 'second run does not save the pages again'; fi
+check 'second run adds no library template' 4 "$(fact library_count)"
+
+# A page without its hash is applied again.
+home_modified="$(fact elementor.home.modified)"
+home_hash="$(fact elementor.home.hash)"
+if wp post meta delete "$(fact home_id)" _fixwell_template_hash >/dev/null; then ok 'the home template hash is removed'; else fail 'the home template hash is removed'; fi
+sleep 1
+if output="$(provision 2>&1)"; then ok 'run after removing the hash exits 0'; else fail 'run after removing the hash exits 0'; printf '%s\n' "$output"; fi
+facts="$(collect)" || fail 'site facts can be read after the re-apply run'
+check 'the hash is back' "${home_hash:-missing}" "$(fact elementor.home.hash)"
+if [[ -n "$home_modified" && "$(fact elementor.home.modified)" > "$home_modified" ]]; then ok 'the home page was saved again'; else fail 'the home page was saved again'; fi
+check 're-applying adds no library template' 4 "$(fact library_count)"
+
+# An invalid template stops provisioning. The broken copy lives in the container only.
+# shellcheck disable=SC2016 # the container's shell expands these
+if output="$(wpcli bash -c 'set -e; d="$(mktemp -d)"; cp -r /provision/elementor/. "$d"; printf "{ \"content\": [" >"$d/templates/services.json"; FIXWELL_ELEMENTOR_DIR="$d" bash /provision/provision.sh' 2>&1)"; then
+    fail 'an invalid template makes provisioning exit non-zero'
+else
+    ok 'an invalid template makes provisioning exit non-zero'
+fi
+if [[ "$output" == *services.json* ]]; then ok 'the error names the invalid template'; else fail 'the error names the invalid template'; printf '%s\n' "$output"; fi
 
 # Partial menu: an item from the middle, so that re-adding it also has to restore the order.
 for menu in primary footer; do
@@ -248,6 +342,7 @@ fi
 if output="$(provision 2>&1)"; then ok 'run after author drift exits 0'; else fail 'run after author drift exits 0'; printf '%s\n' "$output"; fi
 facts="$(collect)" || fail 'site facts can be read after the author run'
 check 'seeded page is back to fixwell-team' 0 "$(fact foreign_authored)"
+if output="$(provision 2>&1)" && [[ "$output" == *'elementor: 0 changes'* ]]; then ok 'the run after that changes nothing in Elementor'; else fail 'the run after that changes nothing in Elementor'; printf '%s\n' "$output"; fi
 
 # An administrator that provisioning did not create
 # Left behind, it would make every later provisioning run fail.
