@@ -155,6 +155,7 @@ $fact( 'google_fonts', class_exists( '\Elementor\Fonts' ) && ! \Elementor\Fonts:
 foreach ( array( 'home', 'services', 'about', 'advice', 'contact' ) as $slug ) {
     $page = get_page_by_path( $slug );
     $fact( "excerpt.$slug", $page ? $page->post_excerpt : '' );
+    $fact( "menu_order.$slug", $page ? $page->menu_order : '' );
 }
 
 $locations = get_nav_menu_locations();
@@ -438,6 +439,14 @@ else
     fail 'summary drift is in place'
 fi
 
+# Page order drift, as on a site seeded before the Advice page took Contact's place.
+contact_id="$(wp post list --post_type=page --post_name__in=contact --post_status=publish --format=ids)"
+if wp post update "$contact_id" --menu_order=4 --user="$admin_login" >/dev/null; then
+    ok 'page order drift is in place'
+else
+    fail 'page order drift is in place'
+fi
+
 # Author drift
 about_id="$(wp post list --post_type=page --post_name__in=about --post_status=publish --format=ids)"
 if wp post update "$about_id" --post_author="$(wp user get "$admin_login" --field=ID)" --user="$admin_login" >/dev/null; then
@@ -465,7 +474,8 @@ sleep 1
 run provision
 exits_zero 'run with a stale hash exits 0' 'run with a duplicate library template exits 0' \
     'run after summary drift exits 0' 'run after author drift exits 0' \
-    'run after password drift exits 0' 'run after address drift exits 0'
+    'run after password drift exits 0' 'run after address drift exits 0' \
+    'run after page order drift exits 0'
 facts="$(collect)" || fail 'site facts can be read after the second repair run'
 check 'the stale hash is refreshed' "${home_hash:-missing}" "$(fact elementor.home.hash)"
 check 'equal content is not saved again' "${home_modified:-missing}" "$(fact elementor.home.modified)"
@@ -473,6 +483,9 @@ check 'the duplicate is removed' "$original_id:publish" "$(fact library.about)"
 check 'the hand-made template is left alone' publish "$(wp post get "${hand_made_id:-0}" --field=post_status 2>/dev/null)"
 if wp post delete "${hand_made_id:-0}" --force >/dev/null; then ok 'the hand-made template is cleaned up'; else fail 'the hand-made template is cleaned up'; fi
 check_summaries ' again'
+while IFS=$'\t' read -r slug _ order _ || [[ -n "$slug" ]]; do
+    check "$slug page has its menu order" "$order" "$(fact "menu_order.$slug")"
+done <provision/content/pages.tsv
 check 'seeded page is back to fixwell-team' 0 "$(fact foreign_authored)"
 check 'home is back to WP_HOME' "$want_home" "$(wp option get home)"
 check 'siteurl is back to WP_HOME' "$want_home" "$(wp option get siteurl)"

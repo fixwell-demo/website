@@ -38,18 +38,22 @@ add_filter( 'excerpt_more', __NAMESPACE__ . '\excerpt_more' );
 /**
  * Keeps the posts page highlighted only inside the blog. WordPress gives its menu item
  * current_page_parent on every view that is not a page, the 404 and search included.
+ * Other items keep the class, which marks the parent of the page being viewed.
  *
  * @param string[] $classes Classes of the menu item.
+ * @param \WP_Post $item    The menu item.
  * @return string[]
  */
-function menu_item_classes( $classes ) {
-	if ( is_singular( 'post' ) || is_category() || is_tag() || is_date() || is_author() ) {
+function menu_item_classes( $classes, $item ) {
+	if ( (int) get_option( 'page_for_posts' ) !== (int) $item->object_id
+		|| is_singular( 'post' ) || is_category() || is_tag() || is_date() || is_author()
+	) {
 		return $classes;
 	}
 
 	return array_diff( $classes, array( 'current_page_parent' ) );
 }
-add_filter( 'nav_menu_css_class', __NAMESPACE__ . '\menu_item_classes' );
+add_filter( 'nav_menu_css_class', __NAMESPACE__ . '\menu_item_classes', 10, 2 );
 
 /**
  * Opens the main landmark, which Elementor's Full Width template does not print.

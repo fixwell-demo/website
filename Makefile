@@ -40,9 +40,11 @@ wp: ## Run WP-CLI: make wp cmd="plugin list"
 	docker compose run --rm wpcli wp $(cmd)
 
 export-templates: ## Write the Elementor pages back to provision/elementor/templates
-	@set -e; for file in provision/elementor/templates/*.json; do \
+	@set -e; slugs="$$(awk -F '\t' '$$4 == "elementor" { print $$1 }' provision/content/pages.tsv)"; \
+	for slug in $$slugs; do \
+		file="provision/elementor/templates/$$slug.json"; \
 		json="$$(docker compose --progress quiet run --rm -T wpcli \
-			wp eval-file /provision/elementor/export.php "$$(basename "$$file" .json)")"; \
+			wp eval-file /provision/elementor/export.php "$$slug")"; \
 		printf '%s\n' "$$json" >"$$file"; \
 		echo "exported $$file"; \
 	done

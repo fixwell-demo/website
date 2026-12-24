@@ -167,6 +167,9 @@ seed() { # type, slug, title, extra wp post create argument, [kind], [excerpt]
         if [[ -n "${6:-}" && "$(wp post get "$existing" --field=post_excerpt)" != "$6" ]]; then
             wp post update "$existing" --post_excerpt="$6" --user="$WP_ADMIN_USER" >/dev/null
         fi
+        if [[ "$4" == --menu_order=* && "$(wp post get "$existing" --field=menu_order)" != "${4#*=}" ]]; then
+            wp post update "$existing" "$4" --user="$WP_ADMIN_USER" >/dev/null
+        fi
         return 0
     fi
     # An Elementor page gets its content from the elementor step below.

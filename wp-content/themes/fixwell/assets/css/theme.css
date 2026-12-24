@@ -273,7 +273,7 @@ a:active {
 	background: var(--fx-surface);
 }
 
-.fx-header .fx-menu :is([aria-current="page"], .current_page_parent > a) {
+.fx-header .fx-menu :is([aria-current="page"], .current_page_parent > a, .current-page-ancestor > a) {
 	background: var(--fx-surface);
 	color: var(--fx-primary);
 	text-decoration: underline;

@@ -47,10 +47,14 @@ function enqueue_assets() {
 	wp_dequeue_style( 'hello-elementor-header-footer' );
 	wp_dequeue_script( 'hello-theme-frontend' );
 
+	// WordPress drops a style whose dependency is not registered, and the parent's reset
+	// can be switched off with its hello_elementor_enqueue_style filter.
+	$reset = wp_style_is( 'hello-elementor', 'registered' ) ? array( 'hello-elementor' ) : array();
+
 	wp_enqueue_style(
 		'fixwell-theme',
 		get_stylesheet_directory_uri() . '/assets/css/theme.css',
-		array( 'hello-elementor' ),
+		$reset,
 		version()
 	);
 	wp_enqueue_script(
