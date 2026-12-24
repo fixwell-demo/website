@@ -14,16 +14,16 @@ entries:
     status: planned
     url:
     try:
-    source:
-    tests:
+    source: provision/elementor/
+    tests: tests/provision.test.sh
     runs:
   - skill: wordpress-custom-theme
     title: 'Custom theme: child of Hello Elementor with template parts'
     status: planned
     url:
     try:
-    source:
-    tests:
+    source: wp-content/themes/fixwell/
+    tests: tests/e2e/smoke.spec.ts
     runs:
   - skill: wordpress-custom-plugin
     title: 'Custom plugin: settings, REST routes, WP-CLI command, tests'
