@@ -69,8 +69,11 @@ test: deps ## Run all checks
 	tests/provision.test.sh
 	WP_HOME="$$(sed -n 's/^WP_HOME=//p' .env)" npx playwright test
 
+# CI sets the commit SHA.
+IMAGE_TAG ?= local
+
 image: ## Build the production image
-	docker build -f deploy/Dockerfile -t ghcr.io/fixwell-demo/website:local .
+	docker build -f deploy/Dockerfile -t ghcr.io/fixwell-demo/website:$(IMAGE_TAG) .
 
 test-image: image ## Start the production image and check it (needs node_modules)
 	tests/deploy.test.sh

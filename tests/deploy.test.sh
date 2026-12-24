@@ -4,6 +4,7 @@
 # reset and the browser suite. Needs the image (`make image`) and `npm ci`. No secret is printed.
 #
 # Optional environment:
+#   IMAGE_TAG               tag of the image to check (default: local)
 #   FIXWELL_DEPLOY_CHECK    path of the server's fixwell-deploy script; its --check is run too
 #   EDGE_SUBNET             subnet for the edge network, when it has to be created
 #   COMPOSE_LOCAL_OVERRIDE  extra Compose file for this machine (network addresses); it may use
@@ -12,9 +13,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 repo="$PWD"
 
-export IMAGE_TAG=local
+export IMAGE_TAG="${IMAGE_TAG:-local}"
 unset FIXWELL_INTERNAL_SUBNET
-image=ghcr.io/fixwell-demo/website:local
+image="ghcr.io/fixwell-demo/website:$IMAGE_TAG"
 project=website-deploy
 site=http://localhost:8090
 
