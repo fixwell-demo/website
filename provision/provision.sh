@@ -14,7 +14,7 @@ die() {
 for name in WP_HOME WP_ADMIN_USER WP_ADMIN_PASSWORD WP_ADMIN_EMAIL; do
     [[ -n "${!name:-}" ]] || die "$name is empty; run 'make env' and check .env"
 done
-[[ "$WP_ADMIN_USER" != admin ]] || die "WP_ADMIN_USER must not be 'admin'"
+[[ "${WP_ADMIN_USER,,}" != admin ]] || die "WP_ADMIN_USER must not be 'admin'"
 
 # The --url keeps WordPress from guessing it from a request that does not exist.
 wp() { command wp --url="$WP_HOME" "$@"; }
@@ -27,8 +27,10 @@ post_id() { # type, slug, [status]
 
 log 'waiting for WordPress and the database'
 deadline=$((SECONDS + 120))
-until [[ -f /var/www/html/wp-config.php ]] && wp db check >/dev/null 2>&1; do
-    ((SECONDS < deadline)) || die 'WordPress or the database did not become ready in 120 s'
+db_error='wp-config.php does not exist'
+# The password reaches the database client through the environment, so its messages do not carry it.
+until [[ -f /var/www/html/wp-config.php ]] && db_error="$(wp db check 2>&1)"; do
+    ((SECONDS < deadline)) || die "WordPress or the database did not become ready in 120 s: $db_error"
     sleep 3
 done
 
@@ -54,8 +56,12 @@ wp rewrite structure '/%postname%/' >/dev/null
 log 'themes and plugins'
 for kind in theme plugin; do
     # The manifest is read on fd 3 so that wp cannot consume it from stdin.
-    while read -r -u 3 slug version status; do
-        if ! wp "$kind" is-installed "$slug" || [[ "$(wp "$kind" get "$slug" --field=version)" != "$version" ]]; then
+    while read -r -u 3 slug version status || [[ -n "$slug" ]]; do
+        installed=''
+        if wp "$kind" is-installed "$slug"; then
+            installed="$(wp "$kind" get "$slug" --field=version)"
+        fi
+        if [[ "$installed" != "$version" ]]; then
             wp "$kind" install "$slug" --version="$version" --force >/dev/null
         fi
         case "$status" in
@@ -87,7 +93,8 @@ for slug in hello akismet; do
     fi
 done
 active_theme="$(wp theme list --status=active --field=name)"
-for theme in $(wp theme list --field=name); do
+themes="$(wp theme list --field=name)"
+for theme in $themes; do
     # WordPress ships the Twenty* themes and, from 7.2, Ipsum.
     if [[ ("$theme" == twenty* || "$theme" == ipsum) && "$theme" != "$active_theme" ]]; then
         wp theme delete "$theme" >/dev/null
@@ -97,14 +104,16 @@ done
 log 'pages and posts'
 author="$(wp user list --role=administrator --field=ID | head -n 1)"
 seed() { # type, slug, title, extra wp post create argument
-    [[ -z "$(post_id "$1" "$2")" ]] || return 0
+    local existing
+    existing="$(post_id "$1" "$2")"
+    [[ -z "$existing" ]] || return 0
     wp post create "$dir/content/$1s/$2.html" --post_type="$1" --post_status=publish \
         --post_name="$2" --post_title="$3" --post_author="$author" "$4" >/dev/null
 }
-while IFS=$'\t' read -r -u 3 slug title order; do
+while IFS=$'\t' read -r -u 3 slug title order || [[ -n "$slug" ]]; do
     seed page "$slug" "$title" --menu_order="$order"
 done 3<"$dir/content/pages.tsv"
-while IFS=$'\t' read -r -u 3 slug title date; do
+while IFS=$'\t' read -r -u 3 slug title date || [[ -n "$slug" ]]; do
     seed post "$slug" "$title" --post_date="$date 09:00:00"
 done 3<"$dir/content/posts.tsv"
 
@@ -114,14 +123,38 @@ wp option update page_on_front "$home_id" >/dev/null
 wp option update show_on_front page >/dev/null
 
 log 'primary menu'
-if [[ -z "$(wp menu list --fields=slug --format=csv | grep -x primary || true)" ]]; then
+menus="$(wp menu list --fields=slug --format=csv)"
+if ! grep -qx primary <<<"$menus"; then
     wp menu create primary >/dev/null
-    while IFS=$'\t' read -r -u 3 slug title _; do
-        wp menu item add-post primary "$(post_id page "$slug")" --title="$title" >/dev/null
-    done 3<"$dir/content/pages.tsv"
 fi
+# Every page is checked on its own, so a partly built menu is completed.
+items="$(wp menu item list primary --fields=object_id,db_id --format=csv)"
+page_ids=()
+while IFS=$'\t' read -r -u 3 slug title _ || [[ -n "$slug" ]]; do
+    id="$(post_id page "$slug")"
+    page_ids+=("$id")
+    if ! grep -q "^$id," <<<"$items"; then
+        wp menu item add-post primary "$id" --title="$title" >/dev/null
+    fi
+done 3<"$dir/content/pages.tsv"
+
+# A re-added item lands at the end. Compare the order of our pages only, and write
+# menu_order directly: `menu item update --position` can misplace items after a deletion.
+items="$(wp menu item list primary --fields=object_id,db_id --format=csv)"
+current=''
+while IFS=, read -r object_id _; do
+    [[ " ${page_ids[*]} " != *" $object_id "* ]] || current+="$object_id "
+done <<<"$items"
+if [[ "$current" != "${page_ids[*]} " ]]; then
+    position=0
+    for id in "${page_ids[@]}"; do
+        position=$((position + 1))
+        item_id="$(awk -F, -v id="$id" '$1 == id { print $2; exit }' <<<"$items")"
+        wp post update "$item_id" --menu_order="$position" >/dev/null
+    done
+fi
+
 # menu-1 is the header location of Hello Elementor.
-if [[ -z "$(wp menu location list --format=csv | grep '^menu-1,' || true)" ]]; then
-    die 'the active theme has no menu-1 location'
-fi
+locations="$(wp menu location list --format=csv)"
+grep -q '^menu-1,' <<<"$locations" || die 'the active theme has no menu-1 location'
 wp menu location assign primary menu-1 >/dev/null

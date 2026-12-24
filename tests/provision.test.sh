@@ -63,6 +63,9 @@ $fact( 'administrators', count( get_users( array( 'role' => 'administrator' ) ) 
 $menu  = wp_get_nav_menu_object( 'primary' );
 $items = $menu ? wp_get_nav_menu_items( $menu->term_id ) : array();
 $fact( 'menu_items', count( $items ) );
+$fact( 'menu_titles', implode( ',', wp_list_pluck( $items, 'title' ) ) );
+$locations = get_nav_menu_locations();
+$fact( 'menu_in_header', $menu && ( $locations['menu-1'] ?? 0 ) === $menu->term_id ? 'yes' : 'no' );
 PHP
 }
 
@@ -77,7 +80,7 @@ version="$(fact core_version)"
 if [[ "$version" == 7.2* ]]; then ok 'core version is 7.2'; else fail "core version is 7.2 (got '$version')"; fi
 
 for kind in plugin theme; do
-    while read -r slug want_version want_status; do
+    while read -r slug want_version want_status || [[ -n "$slug" ]]; do
         check "$kind $slug version" "$want_version" "$(fact "$kind.$slug.version")"
         check "$kind $slug status" "$want_status" "$(fact "$kind.$slug.status")"
     done <"provision/${kind}s.txt"
@@ -106,6 +109,7 @@ done
 check 'no user named admin' no "$(fact admin_login_exists)"
 check 'exactly one administrator' 1 "$(fact administrators)"
 check 'primary menu has 4 items' 4 "$(fact menu_items)"
+check 'primary menu is in the header' yes "$(fact menu_in_header)"
 
 # Idempotency
 counts() { printf 'pages=%s posts=%s menu_items=%s' "$(fact page_count)" "$(fact post_count)" "$(fact menu_items)"; }
@@ -114,6 +118,14 @@ if output="$(provision 2>&1)"; then ok 'second run exits 0'; else fail 'second r
 facts="$(collect)" || fail 'site facts can be read after the second run'
 # The non-empty guard keeps two failed reads from comparing as equal.
 if [[ -n "$(fact page_count)" ]]; then check 'second run creates nothing' "$before" "$(counts)"; else fail 'second run creates nothing'; fi
+
+# Partial menu: an item from the middle, so that re-adding it also has to restore the order.
+item="$(wp menu item list primary --fields=db_id,title --format=csv | awk -F, '$2 == "Services" { print $1 }')" || item=''
+if [[ -n "$item" ]] && wp menu item delete "$item" >/dev/null; then ok 'a menu item is removed'; else fail 'a menu item is removed'; fi
+if output="$(provision 2>&1)"; then ok 'run after menu damage exits 0'; else fail 'run after menu damage exits 0'; printf '%s\n' "$output"; fi
+facts="$(collect)" || fail 'site facts can be read after the menu run'
+check 'menu is back to 4 items' 4 "$(fact menu_items)"
+check 'menu order is restored' 'Home,Services,About,Contact' "$(fact menu_titles)"
 
 # Version drift
 drift_version=4.4.3
