@@ -19,6 +19,9 @@ function setup() {
 	remove_action( 'wp_head', 'print_emoji_detection_script', 7 );
 	remove_action( 'wp_print_styles', 'print_emoji_styles' );
 	remove_action( 'wp_enqueue_scripts', 'wp_enqueue_emoji_styles' );
+	// The embed view (/post/embed/) has hooks of its own.
+	remove_action( 'embed_head', 'print_emoji_detection_script' );
+	remove_action( 'enqueue_embed_scripts', 'wp_enqueue_emoji_styles' );
 }
 add_action( 'after_setup_theme', __NAMESPACE__ . '\setup' );
 
@@ -31,6 +34,22 @@ function excerpt_more() {
 	return '&hellip;';
 }
 add_filter( 'excerpt_more', __NAMESPACE__ . '\excerpt_more' );
+
+/**
+ * Keeps the posts page highlighted only inside the blog. WordPress gives its menu item
+ * current_page_parent on every view that is not a page, the 404 and search included.
+ *
+ * @param string[] $classes Classes of the menu item.
+ * @return string[]
+ */
+function menu_item_classes( $classes ) {
+	if ( is_singular( 'post' ) || is_category() || is_tag() || is_date() || is_author() ) {
+		return $classes;
+	}
+
+	return array_diff( $classes, array( 'current_page_parent' ) );
+}
+add_filter( 'nav_menu_css_class', __NAMESPACE__ . '\menu_item_classes' );
 
 /**
  * Opens the main landmark, which Elementor's Full Width template does not print.

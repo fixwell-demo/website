@@ -69,7 +69,7 @@ test('primary menu leads to the services page', async ({ page }) => {
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   }
   // Role queries skip hidden elements, so this matches whichever menu is on screen.
-  const menu = page.getByRole('navigation', { name: /^(Main|Mobile) menu$/ });
+  const menu = page.getByRole('navigation', { name: 'Main menu' });
 
   for (const name of ['Home', 'Services', 'About', 'Advice', 'Contact']) {
     await expect(menu.getByRole('link', { name, exact: true })).toBeVisible();
@@ -77,4 +77,60 @@ test('primary menu leads to the services page', async ({ page }) => {
   await menu.getByRole('link', { name: 'Services', exact: true }).click();
 
   await expect(page).toHaveURL(/\/services\/$/);
+});
+
+// WordPress marks the posts page as a parent of every non-page view.
+for (const { path, highlighted } of [
+  { path: '/spring-plumbing-checks/', highlighted: 1 },
+  { path: '/category/uncategorized/', highlighted: 1 },
+  { path: '/no-such-page/', highlighted: 0 },
+  { path: '/?s=plumbing', highlighted: 0 },
+  { path: '/about/', highlighted: 0 },
+]) {
+  test(`menu highlights the blog only inside it: ${path}`, async ({ page }) => {
+    await page.goto(path);
+
+    await expect(page.locator('.fx-header .current_page_parent')).toHaveCount(highlighted);
+  });
+}
+
+test('posts page shows its introduction, and other archives do not', async ({ page }) => {
+  const intro = 'Seasonal tips on looking after your home.';
+  await page.goto('/advice/');
+  await expect(page.getByRole('main').getByText(intro)).toBeVisible();
+
+  await page.goto('/category/uncategorized/');
+  await expect(page.getByRole('main').getByText(intro)).toHaveCount(0);
+});
+
+test('the whole post card leads to the post', async ({ page }) => {
+  await page.goto('/advice/');
+  const card = page.locator('.fx-post-card').first();
+  const href = await card.getByRole('link').getAttribute('href');
+  const box = await card.boundingBox();
+
+  await card.click({ position: { x: box!.width - 8, y: box!.height - 8 } });
+
+  await expect(page).toHaveURL(href!);
+});
+
+test('search results offer a large enough way home', async ({ page }) => {
+  await page.goto('/?s=plumbing');
+  const link = page.getByRole('main').getByRole('link', { name: 'Go to the home page' });
+
+  expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+});
+
+test('footer shows the opening hours, Sunday included', async ({ page }) => {
+  await page.goto('/about/');
+
+  await expect(page.getByRole('contentinfo').getByText('Closed on Sunday')).toBeVisible();
+});
+
+test('embedded view asks nothing of other hosts', async ({ request }) => {
+  // A post: Elementor serves a page's embed address with the page template instead.
+  const html = await (await request.get('/spring-plumbing-checks/embed/')).text();
+
+  expect(html).toContain('class="wp-embed');
+  expect(html).not.toContain('s.w.org');
 });

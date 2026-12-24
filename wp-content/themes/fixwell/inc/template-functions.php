@@ -23,6 +23,7 @@ function contact_details() {
 		'hours'     => array(
 			__( 'Monday to Friday, 8:00 to 18:00', 'fixwell' ),
 			__( 'Saturday, 9:00 to 14:00', 'fixwell' ),
+			__( 'Closed on Sunday', 'fixwell' ),
 		),
 	);
 }

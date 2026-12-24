@@ -13,8 +13,8 @@ $fixwell_contact = \Fixwell\Theme\contact_details();
 	<div class="fx-header__inner">
 		<?php \Fixwell\Theme\the_logo(); ?>
 
-		<?php // Hidden until the script runs, so that without it the menu stays open. ?>
-		<button type="button" class="fx-nav-toggle" aria-expanded="false" aria-controls="fx-primary-nav" hidden>
+		<?php // The stylesheet shows it only when scripts run; without them the menu stays open. ?>
+		<button type="button" class="fx-nav-toggle" aria-expanded="false" aria-controls="fx-primary-nav">
 			<span class="fx-nav-toggle__icon" aria-hidden="true"></span>
 			<?php esc_html_e( 'Menu', 'fixwell' ); ?>
 		</button>

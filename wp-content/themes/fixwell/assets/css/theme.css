@@ -39,6 +39,26 @@
 	--fx-section-space: clamp(3rem, 2rem + 4vw, 5.5rem);
 }
 
+/* Colours that depend on the background. A card inside a dark section is light again. */
+:root,
+.fx-card {
+	--fx-link: var(--fx-primary);
+	--fx-eyebrow-color: var(--fx-primary);
+	--fx-outline: var(--fx-ink);
+	--fx-outline-contrast: var(--fx-white);
+	--fx-focus: var(--fx-primary);
+}
+
+.fx-footer,
+.fx-section--ink,
+.fx-card.fx-section--ink {
+	--fx-link: var(--fx-accent);
+	--fx-eyebrow-color: var(--fx-accent);
+	--fx-outline: var(--fx-white);
+	--fx-outline-contrast: var(--fx-ink);
+	--fx-focus: var(--fx-accent);
+}
+
 /* Base */
 
 body {
@@ -91,13 +111,9 @@ a:active {
 
 /* :root raises the specificity above the parent's focus styles. */
 :root :focus-visible {
-	outline: 3px solid var(--fx-primary);
+	outline: 3px solid var(--fx-focus);
 	outline-offset: 2px;
 	box-shadow: none;
-}
-
-:root :is(.fx-footer, .fx-section--ink) :focus-visible {
-	outline-color: var(--fx-accent);
 }
 
 .screen-reader-text {
@@ -191,8 +207,12 @@ a:active {
 	white-space: nowrap;
 }
 
-.fx-nav-toggle[hidden] {
+.fx-nav-toggle {
 	display: none;
+}
+
+.fx-js .fx-nav-toggle {
+	display: inline-flex;
 }
 
 /* Beats the parent reset's pink button hover and focus. */
@@ -220,7 +240,7 @@ a:active {
 	width: 100%;
 }
 
-.fx-header.is-collapsible:not(.is-open) .fx-header__nav {
+.fx-js .fx-header:not(.is-open) .fx-header__nav {
 	display: none;
 }
 
@@ -280,7 +300,7 @@ a:active {
 		width: auto;
 	}
 
-	.fx-header.is-collapsible:not(.is-open) .fx-header__nav {
+	.fx-js .fx-header:not(.is-open) .fx-header__nav {
 		display: block;
 	}
 
@@ -316,6 +336,10 @@ a:active {
 
 .page-header h1 {
 	margin-block: 0 0.5rem;
+}
+
+.page-intro {
+	max-width: 70ch;
 }
 
 .page-content > * {
@@ -378,6 +402,27 @@ a:active {
 	margin-bottom: 2rem;
 }
 
+/* The title link covers the whole card, and so does its focus outline. */
+.fx-post-card {
+	position: relative;
+}
+
+.fx-post-card__title a::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: var(--fx-radius);
+}
+
+.fx-post-card__title a:focus-visible {
+	outline: none;
+}
+
+.fx-post-card__title a:focus-visible::after {
+	outline: 3px solid var(--fx-focus);
+	outline-offset: 2px;
+}
+
 .fx-post-card__title {
 	margin-block: 0 0.5rem;
 	font-size: 1.25rem;
@@ -433,11 +478,11 @@ a:active {
 }
 
 .fx-section--ink a:not(.fx-button, .elementor-button) {
-	color: var(--fx-accent);
+	color: var(--fx-link);
 }
 
-/* A card keeps its own colours on a dark section. */
-.fx-section--ink .fx-card :is(h1, h2, h3, h4, h5, h6, p, li, .elementor-heading-title) {
+/* A card keeps its own colours on a dark section; an avatar keeps white on teal. */
+.fx-section--ink .fx-card :is(h1, h2, h3, h4, h5, h6, p, li, .elementor-heading-title):not(:where(.fx-avatar, .fx-avatar *)) {
 	color: var(--fx-ink);
 }
 
@@ -452,7 +497,7 @@ a:active {
 }
 
 .fx-section--ink :is(.fx-eyebrow, .fx-eyebrow .elementor-heading-title) {
-	color: var(--fx-accent);
+	color: var(--fx-eyebrow-color);
 }
 
 a.fx-button,
@@ -479,26 +524,17 @@ a.fx-button:hover,
 
 a.fx-button--outline,
 .fx-button--outline .elementor-button {
-	border-color: var(--fx-ink);
+	border-color: var(--fx-outline);
 	background-color: transparent;
-	color: var(--fx-ink);
+	color: var(--fx-outline);
 }
 
 a.fx-button--outline:hover,
 .fx-button--outline .elementor-button:hover,
 .fx-button--outline .elementor-button:focus {
-	background-color: var(--fx-ink);
-	color: var(--fx-white);
-}
-
-.fx-section--ink :is(a.fx-button--outline, .fx-button--outline .elementor-button) {
-	border-color: var(--fx-white);
-	color: var(--fx-white);
-}
-
-.fx-section--ink :is(a.fx-button--outline:hover, .fx-button--outline .elementor-button:hover, .fx-button--outline .elementor-button:focus) {
-	background-color: var(--fx-white);
-	color: var(--fx-ink);
+	border-color: var(--fx-outline);
+	background-color: var(--fx-outline);
+	color: var(--fx-outline-contrast);
 }
 
 .fx-avatar,
@@ -571,10 +607,6 @@ a.fx-button--outline:hover,
 	margin: 0;
 	padding: 0;
 	list-style: none;
-}
-
-.fx-footer .fx-menu a {
-	color: var(--fx-white);
 }
 
 .fx-footer .fx-menu [aria-current="page"] {

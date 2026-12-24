@@ -27,6 +27,15 @@ function version() {
 }
 
 /**
+ * Marks the document as scripted before anything is painted, so that the stylesheet
+ * can collapse the phone menu at once instead of when the deferred script runs.
+ */
+function print_js_class() {
+	wp_print_inline_script_tag( "document.documentElement.classList.add('fx-js');" );
+}
+add_action( 'wp_head', __NAMESPACE__ . '\print_js_class', 1 );
+
+/**
  * Enqueues the theme's assets and removes the parent's header and footer ones.
  *
  * The parent offers no filter for those two: hello_elementor_header_footer would

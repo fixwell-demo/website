@@ -39,5 +39,5 @@ defined( 'ABSPATH' ) || exit;
 		<?php the_posts_pagination(); ?>
 	<?php endif; ?>
 
-	<p><a href="<?php echo esc_url( home_url( '/' ) ); ?>"><?php esc_html_e( 'Go to the home page', 'fixwell' ); ?></a></p>
+	<p><a class="fx-button" href="<?php echo esc_url( home_url( '/' ) ); ?>"><?php esc_html_e( 'Go to the home page', 'fixwell' ); ?></a></p>
 </main>

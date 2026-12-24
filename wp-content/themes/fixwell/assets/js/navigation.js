@@ -1,6 +1,6 @@
 /**
- * Collapses the header menu behind the toggle on narrow screens.
- * Without this script the menu is simply open.
+ * Opens and closes the header menu on narrow screens. The stylesheet collapses it
+ * when the fx-js class is on <html>; without scripts the menu is simply open.
  */
 (() => {
   const header = document.querySelector('.fx-header');
@@ -14,8 +14,6 @@
     header.classList.toggle('is-open', open);
   };
 
-  header.classList.add('is-collapsible');
-  toggle.hidden = false;
   toggle.addEventListener('click', () => {
     setOpen(toggle.getAttribute('aria-expanded') !== 'true');
   });
