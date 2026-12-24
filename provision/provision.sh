@@ -15,6 +15,9 @@ for name in WP_HOME WP_ADMIN_USER WP_ADMIN_PASSWORD WP_ADMIN_EMAIL; do
     [[ -n "${!name:-}" ]] || die "$name is empty; run 'make env' and check .env"
 done
 [[ "${WP_ADMIN_USER,,}" != admin ]] || die "WP_ADMIN_USER must not be 'admin'"
+# Seeded content is published under this account, whose login is public.
+author_login=fixwell-team
+[[ "${WP_ADMIN_USER,,}" != "$author_login" ]] || die "WP_ADMIN_USER must not be '$author_login'"
 
 # The --url keeps WordPress from guessing it from a request that does not exist.
 wp() { command wp --url="$WP_HOME" "$@"; }
@@ -39,6 +42,34 @@ if ! wp core is-installed; then
     wp core install --title='Fixwell Home Services' --admin_user="$WP_ADMIN_USER" \
         --admin_password="$WP_ADMIN_PASSWORD" --admin_email="$WP_ADMIN_EMAIL" --skip-email >/dev/null
 fi
+
+# Checked before anything else changes: whoever completes the open installer first owns the site.
+log 'administrator'
+administrators="$(wp user list --role=administrator --field=user_login)"
+if [[ "$administrators" != "$WP_ADMIN_USER" ]]; then
+    unexpected="$(grep -vxF -- "$WP_ADMIN_USER" <<<"$administrators" | paste -sd ' ' -)" || true
+    die "'$WP_ADMIN_USER' must be the only administrator (unexpected: ${unexpected:-none}); run 'make reset'"
+fi
+# The author archive answers by user ID, and by default it is named after the login.
+wp user update "$WP_ADMIN_USER" --user_pass="$WP_ADMIN_PASSWORD" --user_email="$WP_ADMIN_EMAIL" \
+    --display_name='Site Administrator' --user_nicename=site-administrator --skip-email >/dev/null
+
+# The image fills only an empty volume, so a new tag or a background update leaves core off the pin.
+log 'core version'
+core_pin="$(awk '!/^[[:space:]]*#/ && NF { print $1; exit }' "$dir/core.txt")"
+[[ -n "$core_pin" ]] || die 'core.txt names no version'
+if [[ "$(wp core version)" != "$core_pin" ]]; then
+    # --force also allows a downgrade.
+    wp core update --version="$core_pin" --force >/dev/null
+    wp core update-db >/dev/null
+fi
+
+log 'site address'
+for option in home siteurl; do
+    if [[ "$(wp option get "$option")" != "$WP_HOME" ]]; then
+        wp option update "$option" "$WP_HOME" >/dev/null
+    fi
+done
 
 log 'options'
 while IFS='=' read -r option value; do
@@ -101,12 +132,25 @@ for theme in $themes; do
     fi
 done
 
+log 'content author'
+if ! wp user get "$author_login" --field=ID >/dev/null 2>&1; then
+    # Nobody logs in as this account, so the password is thrown away.
+    wp user create "$author_login" team@example.com --role=author --display_name='Fixwell Team' \
+        --user_pass="$(head -c 32 /dev/urandom | base64)" --porcelain >/dev/null
+fi
+author="$(wp user get "$author_login" --field=ID)"
+
 log 'pages and posts'
-author="$(wp user list --role=administrator --field=ID | head -n 1)"
 seed() { # type, slug, title, extra wp post create argument
     local existing
     existing="$(post_id "$1" "$2")"
-    [[ -z "$existing" ]] || return 0
+    if [[ -n "$existing" ]]; then
+        if [[ "$(wp post get "$existing" --field=post_author)" != "$author" ]]; then
+            # Saved as the administrator, so that WordPress does not filter HTML out of the content.
+            wp post update "$existing" --post_author="$author" --user="$WP_ADMIN_USER" >/dev/null
+        fi
+        return 0
+    fi
     wp post create "$dir/content/$1s/$2.html" --post_type="$1" --post_status=publish \
         --post_name="$2" --post_title="$3" --post_author="$author" "$4" >/dev/null
 }
@@ -116,6 +160,17 @@ done 3<"$dir/content/pages.tsv"
 while IFS=$'\t' read -r -u 3 slug title date || [[ -n "$slug" ]]; do
     seed post "$slug" "$title" --post_date="$date 09:00:00"
 done 3<"$dir/content/posts.tsv"
+
+log 'content ownership'
+# Plugins publish posts of their own (Elementor's default kit) as the first user, and any
+# published post puts its author on the public users route.
+types="$(wp post-type list --field=name | paste -sd, -)"
+admin_id="$(wp user get "$WP_ADMIN_USER" --field=ID)"
+owned="$(wp post list --post_type="$types" --post_status=publish --author="$admin_id" --format=ids)"
+if [[ -n "$owned" ]]; then
+    read -r -a owned_ids <<<"$owned"
+    wp post update "${owned_ids[@]}" --post_author="$author" --user="$WP_ADMIN_USER" >/dev/null
+fi
 
 log 'front page'
 home_id="$(post_id page home)"

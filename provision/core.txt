@@ -1,0 +1,2 @@
+# WordPress core, as `wp core version` prints it for the image in compose.yml.
+7.2

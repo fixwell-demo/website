@@ -66,6 +66,7 @@ to the same address, as provisioning and the smoke tests use it.
 | WordPress image | `wordpress:7.2.0-php8.3-apache` | `compose.yml` |
 | WP-CLI image | `wordpress:cli-3.0.1-php8.3` | `compose.yml` |
 | MariaDB image | `mariadb:11.8.10` | `compose.yml` |
+| WordPress core | 7.2 | `provision/core.txt` |
 | Hello Elementor (theme, active) | 3.5.2 | `provision/themes.txt` |
 | Elementor (plugin, active) | 4.4.4 | `provision/plugins.txt` |
 | WooCommerce (plugin, inactive) | 11.4.1 | `provision/plugins.txt` |

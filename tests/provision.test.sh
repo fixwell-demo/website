@@ -8,6 +8,11 @@ cd "$(dirname "$0")/.."
 wpcli() { docker compose --progress quiet run --rm -T wpcli "$@"; }
 wp() { wpcli wp "$@"; }
 provision() { wpcli bash /provision/provision.sh; }
+# Runs inside the container, where the expected password already is, so it is never read or printed here.
+admin_password_matches() {
+    # shellcheck disable=SC2016 # the container's shell expands these
+    wpcli bash -c 'wp user check-password "$WP_ADMIN_USER" "$WP_ADMIN_PASSWORD" --url="$WP_HOME"' >/dev/null 2>&1
+}
 
 failures=0
 ok() { printf 'ok   %s\n' "$1"; }
@@ -48,6 +53,12 @@ $pages = $published( 'page' );
 $fact( 'page_count', count( $pages ) );
 $fact( 'page_slugs', ' ' . implode( ' ', wp_list_pluck( $pages, 'post_name' ) ) . ' ' );
 $fact( 'post_count', count( $published( 'post' ) ) );
+$foreign = 0;
+foreach ( array_merge( $pages, $published( 'post' ) ) as $item ) {
+    $foreign += 'fixwell-team' === get_the_author_meta( 'user_login', $item->post_author ) ? 0 : 1;
+}
+$fact( 'foreign_authored', $foreign );
+$fact( 'user_count', count( get_users() ) );
 
 $home = get_page_by_path( 'home' );
 $fact( 'home_id', $home ? $home->ID : 'none' );
@@ -76,8 +87,11 @@ if wp core is-installed >/dev/null 2>&1; then ok 'WordPress is installed'; else 
 
 facts="$(collect)" || fail 'site facts can be read'
 
-version="$(fact core_version)"
-if [[ "$version" == 7.2* ]]; then ok 'core version is 7.2'; else fail "core version is 7.2 (got '$version')"; fi
+core_pin="$(awk '!/^[[:space:]]*#/ && NF { print $1; exit }' provision/core.txt)" || core_pin=''
+check 'core version is the pinned one' "${core_pin:-missing}" "$(wp core version)"
+# A release x.y.0 is tagged with the .0 but reports itself without it.
+image_version="$(sed -n 's/^ *image: wordpress:\([0-9.]*\)-php.*/\1/p' compose.yml)"
+check 'image tag and provision/core.txt name the same version' "${core_pin:-missing}" "${image_version%.0}"
 
 for kind in plugin theme; do
     while read -r slug want_version want_status || [[ -n "$slug" ]]; do
@@ -110,9 +124,31 @@ check 'no user named admin' no "$(fact admin_login_exists)"
 check 'exactly one administrator' 1 "$(fact administrators)"
 check 'primary menu has 4 items' 4 "$(fact menu_items)"
 check 'primary menu is in the header' yes "$(fact menu_in_header)"
+check 'published pages and posts are authored by fixwell-team' 0 "$(fact foreign_authored)"
+
+home_url="$(wp option get home)"
+admin_login="$(wp user list --role=administrator --field=user_login)"
+users_json="$(curl --silent --show-error --fail --location "$home_url/wp-json/wp/v2/users")" || users_json=''
+# The author's presence shows that the route answered, so that an error page cannot pass.
+if [[ -n "$admin_login" && "$users_json" == *fixwell-team* && "$users_json" != *"$admin_login"* ]]; then
+    ok 'anonymous REST users route does not list the administrator'
+else
+    fail 'anonymous REST users route does not list the administrator'
+fi
+# An archive answers by ID even with nothing published, so its name must not be the login either.
+admin_id="$(wp user get "$admin_login" --field=ID)"
+for path in "/?author=$admin_id" "/author/$admin_login/"; do
+    # No --fail: a 404 page is a good answer, as long as it does not name the login.
+    page="$(curl --silent --show-error --location "$home_url$path")" || page=''
+    if [[ -n "$admin_login" && "$page" == *'</html>'* && "$page" != *"$admin_login"* ]]; then
+        ok "$path does not show the administrator login"
+    else
+        fail "$path does not show the administrator login"
+    fi
+done
 
 # Idempotency
-counts() { printf 'pages=%s posts=%s menu_items=%s' "$(fact page_count)" "$(fact post_count)" "$(fact menu_items)"; }
+counts() { printf 'pages=%s posts=%s menu_items=%s users=%s' "$(fact page_count)" "$(fact post_count)" "$(fact menu_items)" "$(fact user_count)"; }
 before="$(counts)"
 if output="$(provision 2>&1)"; then ok 'second run exits 0'; else fail 'second run exits 0'; printf '%s\n' "$output"; fi
 facts="$(collect)" || fail 'site facts can be read after the second run'
@@ -140,6 +176,48 @@ if output="$(provision 2>&1)"; then ok 'run after drift exits 0'; else fail 'run
 facts="$(collect)" || fail 'site facts can be read after the drift run'
 check 'drifted plugin is back to the pinned version' "$pinned_version" "$(fact plugin.elementor.version)"
 check 'drifted plugin is still active' active "$(fact plugin.elementor.status)"
+
+# Site address drift
+want_home="$(wpcli printenv WP_HOME)"
+if wp option update home http://localhost:9999 >/dev/null && wp option update siteurl http://localhost:9999 >/dev/null; then
+    ok 'address drift is in place'
+else
+    fail 'address drift is in place'
+fi
+if output="$(provision 2>&1)"; then ok 'run after address drift exits 0'; else fail 'run after address drift exits 0'; printf '%s\n' "$output"; fi
+check 'home is back to WP_HOME' "$want_home" "$(wp option get home)"
+check 'siteurl is back to WP_HOME' "$want_home" "$(wp option get siteurl)"
+
+# Admin password drift
+if wp user update "$admin_login" --user_pass="drifted-$RANDOM$RANDOM" --skip-email >/dev/null && ! admin_password_matches; then
+    ok 'password drift is in place'
+else
+    fail 'password drift is in place'
+fi
+if output="$(provision 2>&1)"; then ok 'run after password drift exits 0'; else fail 'run after password drift exits 0'; printf '%s\n' "$output"; fi
+if admin_password_matches; then ok 'admin password is the one from the environment'; else fail 'admin password is the one from the environment'; fi
+
+# Author drift
+about_id="$(wp post list --post_type=page --post_name__in=about --post_status=publish --format=ids)"
+if wp post update "$about_id" --post_author="$(wp user get "$admin_login" --field=ID)" --user="$admin_login" >/dev/null; then
+    ok 'author drift is in place'
+else
+    fail 'author drift is in place'
+fi
+if output="$(provision 2>&1)"; then ok 'run after author drift exits 0'; else fail 'run after author drift exits 0'; printf '%s\n' "$output"; fi
+facts="$(collect)" || fail 'site facts can be read after the author run'
+check 'seeded page is back to fixwell-team' 0 "$(fact foreign_authored)"
+
+# An administrator that provisioning did not create
+if wp user create intruder intruder@example.com --role=administrator --porcelain >/dev/null; then
+    ok 'a second administrator is in place'
+else
+    fail 'a second administrator is in place'
+fi
+if output="$(provision 2>&1)"; then fail 'run with a second administrator exits non-zero'; else ok 'run with a second administrator exits non-zero'; fi
+if [[ "$output" == *intruder* ]]; then ok 'the error names the unexpected administrator'; else fail 'the error names the unexpected administrator'; printf '%s\n' "$output"; fi
+if wp user delete intruder --yes >/dev/null; then ok 'the second administrator is removed'; else fail 'the second administrator is removed'; fi
+if output="$(provision 2>&1)"; then ok 'run after removing it exits 0'; else fail 'run after removing it exits 0'; printf '%s\n' "$output"; fi
 
 if ((failures > 0)); then
     printf '%d assertion(s) failed\n' "$failures"
