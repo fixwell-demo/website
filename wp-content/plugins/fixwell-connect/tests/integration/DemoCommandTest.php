@@ -9,8 +9,10 @@ declare(strict_types=1);
 
 namespace Fixwell\Connect\Tests\Integration;
 
+use Fixwell\Connect\Cli\DemoCommand;
 use RuntimeException;
 use WP_CLI;
+use wpdb;
 
 require_once __DIR__ . '/WpCliStub.php';
 
@@ -43,6 +45,31 @@ final class DemoCommandTest extends IntegrationTestCase {
 		}
 		$this->assertStringContainsString( 'nothing to do', WP_CLI::$messages[1] );
 		$this->assertStringNotContainsString( self::SECRET, implode( ' ', WP_CLI::$messages ) );
+	}
+
+	/**
+	 * Two seeds at once must not both find an empty table: the second waits, and gives up when the
+	 * first does not finish.
+	 */
+	public function test_seed_does_nothing_while_another_seed_runs(): void {
+		global $wpdb;
+		$other = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+		$lock  = DemoCommand::lock_name();
+		$this->assertSame( '1', $other->get_var( $other->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) ) );
+
+		try {
+			$this->plugin->demo_command( 0 )->seed( array(), array() );
+			$this->fail( 'Seeded while another seed held the lock.' );
+		} catch ( RuntimeException $exception ) {
+			$this->assertStringContainsString( 'Another seed', $exception->getMessage() );
+		}
+		$this->assertSame( array(), $this->stored() );
+
+		$other->get_var( $other->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+		$this->plugin->demo_command( 0 )->seed( array(), array() );
+		$this->assertCount( 3, $this->stored() );
+		$this->assertSame( '1', $wpdb->get_var( $wpdb->prepare( 'SELECT IS_FREE_LOCK(%s)', $lock ) ), 'released' );
+		$other->close();
 	}
 
 	/**

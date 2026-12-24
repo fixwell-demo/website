@@ -248,9 +248,11 @@ final class Plugin {
 
 	/**
 	 * The WP-CLI command.
+	 *
+	 * @param int $lock_wait Seconds a seed waits for another one.
 	 */
-	public function demo_command(): DemoCommand {
-		return new DemoCommand( $this->repository(), $this->dispatcher(), $this->run_log(), $this->config, $this->clock );
+	public function demo_command( int $lock_wait = 60 ): DemoCommand {
+		return new DemoCommand( $this->repository(), $this->dispatcher(), $this->run_log(), $this->config, $this->clock, $lock_wait );
 	}
 
 	/**

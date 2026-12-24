@@ -31,14 +31,25 @@ final class DemoCommand {
 	 * @param RunLog            $log        Runs.
 	 * @param Config            $config     Configuration.
 	 * @param Clock             $clock      Time.
+	 * @param int               $lock_wait  Seconds a seed waits for another one to finish.
 	 */
 	public function __construct(
 		private readonly InquiryRepository $repository,
 		private readonly Dispatcher $dispatcher,
 		private readonly RunLog $log,
 		private readonly Config $config,
-		private readonly Clock $clock
+		private readonly Clock $clock,
+		private readonly int $lock_wait = 60
 	) {}
+
+	/**
+	 * Name of the database lock a seed holds; lock names are shared by the whole database server.
+	 */
+	public static function lock_name(): string {
+		global $wpdb;
+
+		return 'fixwell_seed_' . md5( DB_NAME . $wpdb->prefix );
+	}
 
 	/**
 	 * Stores and delivers three fictional inquiries, unless there are inquiries already.
@@ -47,6 +58,27 @@ final class DemoCommand {
 	 * @param array<string, mixed> $assoc_args `force` to add them anyway.
 	 */
 	public function seed( array $args, array $assoc_args ): void {
+		global $wpdb;
+
+		// The start of the site and the nightly reset may seed at the same moment.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', self::lock_name(), $this->lock_wait ) ) ) {
+			WP_CLI::error( 'Another seed is still running.' );
+		}
+		try {
+			$this->seed_when_alone( $assoc_args );
+		} finally {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', self::lock_name() ) );
+		}
+	}
+
+	/**
+	 * The work of seed(), while no other seed runs.
+	 *
+	 * @param array<string, mixed> $assoc_args `force` to add them anyway.
+	 */
+	private function seed_when_alone( array $assoc_args ): void {
 		if ( empty( $assoc_args['force'] ) && $this->repository->count() > 0 ) {
 			WP_CLI::success( 'Inquiries exist already: nothing to do (--force adds three more).' );
 			return;
