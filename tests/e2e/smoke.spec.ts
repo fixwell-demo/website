@@ -134,3 +134,34 @@ test('embedded view asks nothing of other hosts', async ({ request }) => {
   expect(html).toContain('class="wp-embed');
   expect(html).not.toContain('s.w.org');
 });
+
+test.describe('phone menu without JavaScript', () => {
+  test.use({ javaScriptEnabled: false, viewport: { width: 375, height: 812 } });
+
+  test('is open', async ({ page }) => {
+    await page.goto('/');
+
+    await expect(
+      page.getByRole('navigation', { name: 'Main menu' }).getByRole('link', { name: 'Services' }),
+    ).toBeVisible();
+  });
+});
+
+test('phone menu is open when its script fails to load', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.route('**/assets/js/navigation.js*', (route) => route.abort());
+  await page.goto('/');
+
+  await expect(
+    page.getByRole('navigation', { name: 'Main menu' }).getByRole('link', { name: 'Services' }),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeHidden();
+});
+
+test('search results describe a page by its summary', async ({ page }) => {
+  await page.goto('/?s=plumbing');
+
+  await expect(
+    page.getByRole('main').getByText('What we repair and clean, typical jobs and prices per visit.'),
+  ).toBeVisible();
+});

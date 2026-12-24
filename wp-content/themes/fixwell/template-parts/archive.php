@@ -13,13 +13,21 @@ defined( 'ABSPATH' ) || exit;
 		<?php if ( is_home() ) : ?>
 			<h1 class="entry-title"><?php single_post_title(); ?></h1>
 			<?php
-			$fixwell_intro = (string) get_post_field( 'post_content', (int) get_option( 'page_for_posts' ) );
-			if ( '' !== trim( $fixwell_intro ) ) :
+			// The posts page on the posts index; null when no page is set as such.
+			$fixwell_page = get_queried_object();
+			if ( $fixwell_page instanceof WP_Post && '' !== trim( $fixwell_page->post_content ) ) :
+				// Filters on the_content, Elementor's among them, act on the current post.
+				global $post;
+				$post = $fixwell_page; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+				setup_postdata( $post );
 				?>
 				<div class="page-intro">
-					<?php echo wp_kses_post( apply_filters( 'the_content', $fixwell_intro ) ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound ?>
+					<?php echo wp_kses_post( apply_filters( 'the_content', $fixwell_page->post_content ) ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound ?>
 				</div>
-			<?php endif; ?>
+				<?php
+				wp_reset_postdata();
+			endif;
+			?>
 		<?php else : ?>
 			<?php the_archive_title( '<h1 class="entry-title">', '</h1>' ); ?>
 			<?php the_archive_description( '<div class="archive-description">', '</div>' ); ?>

@@ -21,7 +21,7 @@ author_login=fixwell-team
 
 # Pages marked "elementor" in pages.tsv take their content from a template, never from HTML.
 elementor_dir="${FIXWELL_ELEMENTOR_DIR:-$dir/elementor}"
-while IFS=$'\t' read -r -u 3 slug _ _ kind || [[ -n "$slug" ]]; do
+while IFS=$'\t' read -r -u 3 slug _ _ kind _ || [[ -n "$slug" ]]; do
     template="$elementor_dir/templates/$slug.json"
     [[ "$kind" != elementor || -f "$template" ]] || die "'$slug' is an Elementor page but $template is missing"
 done 3<"$dir/content/pages.tsv"
@@ -155,7 +155,7 @@ fi
 author="$(wp user get "$author_login" --field=ID)"
 
 log 'pages and posts'
-seed() { # type, slug, title, extra wp post create argument, [kind]
+seed() { # type, slug, title, extra wp post create argument, [kind], [excerpt]
     local existing
     existing="$(post_id "$1" "$2")"
     if [[ -n "$existing" ]]; then
@@ -163,16 +163,22 @@ seed() { # type, slug, title, extra wp post create argument, [kind]
             # Saved as the administrator, so that WordPress does not filter HTML out of the content.
             wp post update "$existing" --post_author="$author" --user="$WP_ADMIN_USER" >/dev/null
         fi
+        # Written only when it differs, so that a run with nothing to do leaves post_modified alone.
+        if [[ -n "${6:-}" && "$(wp post get "$existing" --field=post_excerpt)" != "$6" ]]; then
+            wp post update "$existing" --post_excerpt="$6" --user="$WP_ADMIN_USER" >/dev/null
+        fi
         return 0
     fi
     # An Elementor page gets its content from the elementor step below.
-    local -a content=()
+    local -a content=() excerpt=()
     [[ "${5:-}" == elementor ]] || content=("$dir/content/$1s/$2.html")
-    wp post create "${content[@]}" --post_type="$1" --post_status=publish \
+    [[ -z "${6:-}" ]] || excerpt=(--post_excerpt="$6")
+    wp post create "${content[@]}" "${excerpt[@]}" --post_type="$1" --post_status=publish \
         --post_name="$2" --post_title="$3" --post_author="$author" "$4" >/dev/null
 }
-while IFS=$'\t' read -r -u 3 slug title order kind || [[ -n "$slug" ]]; do
-    seed page "$slug" "$title" --menu_order="$order" "$kind"
+while IFS=$'\t' read -r -u 3 slug title order kind summary || [[ -n "$slug" ]]; do
+    # The summary describes the page on search result cards.
+    seed page "$slug" "$title" --menu_order="$order" "$kind" "$summary"
 done 3<"$dir/content/pages.tsv"
 while IFS=$'\t' read -r -u 3 slug title date || [[ -n "$slug" ]]; do
     seed post "$slug" "$title" --post_date="$date 09:00:00"

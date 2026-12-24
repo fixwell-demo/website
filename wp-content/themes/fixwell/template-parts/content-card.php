@@ -13,5 +13,10 @@ defined( 'ABSPATH' ) || exit;
 	<?php if ( 'post' === get_post_type() ) : // Search results also hold pages. ?>
 		<p class="fx-post-date"><time datetime="<?php echo esc_attr( get_the_date( DATE_W3C ) ); ?>"><?php echo esc_html( get_the_date() ); ?></time></p>
 	<?php endif; ?>
-	<?php the_excerpt(); ?>
+	<?php
+	// Elementor stores a page's text run together, so a page shows only a summary written for it.
+	if ( 'page' !== get_post_type() || has_excerpt() ) {
+		the_excerpt();
+	}
+	?>
 </article>

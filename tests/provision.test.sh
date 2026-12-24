@@ -135,6 +135,11 @@ foreach ( (array) ( $kit['system_colors'] ?? array() ) as $color ) {
 $fact( 'kit.container_width', $kit['container_width']['size'] ?? '' );
 $fact( 'google_fonts', class_exists( '\Elementor\Fonts' ) && ! \Elementor\Fonts::is_google_fonts_enabled() ? 'disabled' : 'enabled' );
 
+foreach ( array( 'home', 'services', 'about', 'advice', 'contact' ) as $slug ) {
+    $page = get_page_by_path( $slug );
+    $fact( "excerpt.$slug", $page ? $page->post_excerpt : '' );
+}
+
 $locations = get_nav_menu_locations();
 foreach ( array( 'primary' => 'menu-1', 'footer' => 'menu-2' ) as $name => $location ) {
     $menu  = wp_get_nav_menu_object( $name );
@@ -218,6 +223,15 @@ for path in "/?author=$admin_id" "/author/$admin_login/"; do
         fail "$path does not show the administrator login"
     fi
 done
+
+# Page summaries, shown on search result cards.
+check_summaries() {
+    local slug summary
+    while IFS=$'\t' read -r slug _ _ _ summary || [[ -n "$slug" ]]; do
+        check "$slug page has its summary$1" "${summary:-missing}" "$(fact "excerpt.$slug")"
+    done <provision/content/pages.tsv
+}
+check_summaries ''
 
 # Elementor pages and kit
 for slug in "${template_slugs[@]}"; do
@@ -336,6 +350,22 @@ if copy_id="$(wp post create --post_type=elementor_library --post_title=Copy --p
 if output="$(provision 2>&1)"; then ok 'run with a duplicate library template exits 0'; else fail 'run with a duplicate library template exits 0'; printf '%s\n' "$output"; fi
 facts="$(collect)" || fail 'site facts can be read after the duplicate run'
 check 'the duplicate is removed' "$original_id:publish" "$(fact library.about)"
+
+# A changed summary is put back.
+if wp post update "$(fact advice_id)" --post_excerpt='changed' --user="$(wp user list --role=administrator --field=user_login)" >/dev/null &&
+    wp post update "$(fact home_id)" --post_excerpt='changed' --user="$(wp user list --role=administrator --field=user_login)" >/dev/null; then
+    ok 'summary drift is in place'
+else
+    fail 'summary drift is in place'
+fi
+if output="$(provision 2>&1)"; then ok 'run after summary drift exits 0'; else fail 'run after summary drift exits 0'; printf '%s\n' "$output"; fi
+facts="$(collect)" || fail 'site facts can be read after the summary run'
+check_summaries ' again'
+modified_before="$(modified)"
+sleep 1
+if output="$(provision 2>&1)"; then ok 'run with correct summaries exits 0'; else fail 'run with correct summaries exits 0'; printf '%s\n' "$output"; fi
+facts="$(collect)" || fail 'site facts can be read after the run with correct summaries'
+if [[ -n "$(fact elementor.home.modified)" ]]; then check 'correct summaries do not save the pages again' "$modified_before" "$(modified)"; else fail 'correct summaries do not save the pages again'; fi
 
 # Partial menu: an item from the middle, so that re-adding it also has to restore the order.
 for menu in primary footer; do

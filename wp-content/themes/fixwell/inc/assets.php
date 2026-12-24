@@ -29,9 +29,11 @@ function version() {
 /**
  * Marks the document as scripted before anything is painted, so that the stylesheet
  * can collapse the phone menu at once instead of when the deferred script runs.
+ * The mark is taken back if navigation.js has not reported in by the load event,
+ * which leaves the menu open. The script is a constant, so a CSP can allow its hash.
  */
 function print_js_class() {
-	wp_print_inline_script_tag( "document.documentElement.classList.add('fx-js');" );
+	wp_print_inline_script_tag( "(()=>{const c=document.documentElement.classList;c.add('fx-js');addEventListener('load',()=>{if(!c.contains('fx-nav-ready'))c.remove('fx-js')})})();" );
 }
 add_action( 'wp_head', __NAMESPACE__ . '\print_js_class', 1 );
 

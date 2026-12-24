@@ -42,6 +42,7 @@
 /* Colours that depend on the background. A card inside a dark section is light again. */
 :root,
 .fx-card {
+	--fx-text: var(--fx-ink);
 	--fx-link: var(--fx-primary);
 	--fx-eyebrow-color: var(--fx-primary);
 	--fx-outline: var(--fx-ink);
@@ -52,6 +53,7 @@
 .fx-footer,
 .fx-section--ink,
 .fx-card.fx-section--ink {
+	--fx-text: var(--fx-white);
 	--fx-link: var(--fx-accent);
 	--fx-eyebrow-color: var(--fx-accent);
 	--fx-outline: var(--fx-white);
@@ -473,17 +475,22 @@ a:active {
 	color: var(--fx-white);
 }
 
-.fx-section--ink :is(h1, h2, h3, h4, h5, h6, p, li, .elementor-heading-title) {
-	color: var(--fx-white);
+/*
+ * Elementor's kit colours widgets with two classes in a later stylesheet. The widget
+ * selectors give this rule three, so it wins; a colour set on a widget has four and
+ * still beats it. --fx-text is white on ink and ink again inside a card.
+ */
+.fx-section--ink :is(h1, h2, h3, h4, h5, h6, p, li, .elementor-heading-title, .elementor-widget-heading .elementor-heading-title, .elementor-widget-text-editor, .elementor-widget-icon-list .elementor-icon-list-text):not(:where(.fx-avatar, .fx-avatar *)) {
+	color: var(--fx-text);
+}
+
+.fx-section--ink .elementor-widget-icon-list .elementor-icon-list-icon :is(i, svg) {
+	color: var(--fx-link);
+	fill: var(--fx-link);
 }
 
 .fx-section--ink a:not(.fx-button, .elementor-button) {
 	color: var(--fx-link);
-}
-
-/* A card keeps its own colours on a dark section; an avatar keeps white on teal. */
-.fx-section--ink .fx-card :is(h1, h2, h3, h4, h5, h6, p, li, .elementor-heading-title):not(:where(.fx-avatar, .fx-avatar *)) {
-	color: var(--fx-ink);
 }
 
 .fx-eyebrow,
@@ -522,23 +529,25 @@ a.fx-button:hover,
 	color: var(--fx-ink);
 }
 
+/* The class is doubled to outrank Elementor's default button colours. */
 a.fx-button--outline,
-.fx-button--outline .elementor-button {
+.fx-button--outline.fx-button--outline .elementor-button {
 	border-color: var(--fx-outline);
 	background-color: transparent;
 	color: var(--fx-outline);
 }
 
 a.fx-button--outline:hover,
-.fx-button--outline .elementor-button:hover,
-.fx-button--outline .elementor-button:focus {
+.fx-button--outline.fx-button--outline .elementor-button:hover,
+.fx-button--outline.fx-button--outline .elementor-button:focus {
 	border-color: var(--fx-outline);
 	background-color: var(--fx-outline);
 	color: var(--fx-outline-contrast);
 }
 
+/* Doubled for the same reason: the kit colours heading widgets. */
 .fx-avatar,
-.fx-avatar .elementor-heading-title {
+.fx-avatar.fx-avatar .elementor-heading-title {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;

@@ -23,4 +23,6 @@
       toggle.focus();
     }
   });
+  // Tells the inline script in the head that the collapsed menu can be opened.
+  document.documentElement.classList.add('fx-nav-ready');
 })();
