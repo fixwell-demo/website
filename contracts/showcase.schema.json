@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fixwelldemo.com/contracts/showcase.schema.json",
+  "title": "showcase.yml",
+  "description": "The file every repository of the organization keeps at its root. The hub builds one page per entry and fails its build on a file that does not match. A key with no value (YAML null) means \"not yet\". Skill slugs must be unique across the whole organization (checked by the hub, not expressible here). Owner: hub. Draft written 2026-12-24; the hub repository's contracts/showcase.schema.json replaces this file once its slice 2 is merged.",
+  "type": "object",
+  "required": ["project", "entries"],
+  "additionalProperties": false,
+  "properties": {
+    "project": {
+      "description": "The repository name, for example ops-app.",
+      "$ref": "#/$defs/slug"
+    },
+    "entries": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 40,
+      "items": {
+        "oneOf": [{ "$ref": "#/$defs/plannedEntry" }, { "$ref": "#/$defs/liveEntry" }]
+      }
+    }
+  },
+  "$defs": {
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "maxLength": 64
+    },
+    "httpsUrl": {
+      "description": "Absolute https URL. Nothing else is linked.",
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https://[^\\s]+$",
+      "maxLength": 300
+    },
+    "repoPath": {
+      "description": "Path inside the repository, no leading slash, no `..`.",
+      "type": "string",
+      "pattern": "^(?!/)(?!.*(^|/)\\.\\.?(/|$))[A-Za-z0-9._/-]+$",
+      "maxLength": 200
+    },
+    "plannedEntry": {
+      "type": "object",
+      "required": ["skill", "title", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "skill": { "$ref": "#/$defs/slug" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "status": { "const": "planned" },
+        "summary": { "type": ["string", "null"], "maxLength": 600 },
+        "url": { "anyOf": [{ "$ref": "#/$defs/httpsUrl" }, { "type": "null" }] },
+        "try": { "type": ["string", "null"], "maxLength": 600 },
+        "source": { "anyOf": [{ "$ref": "#/$defs/repoPath" }, { "type": "null" }] },
+        "tests": { "anyOf": [{ "$ref": "#/$defs/repoPath" }, { "type": "null" }] },
+        "runs": { "anyOf": [{ "$ref": "#/$defs/httpsUrl" }, { "type": "null" }] }
+      }
+    },
+    "liveEntry": {
+      "description": "An entry is live only when a visitor can really try it: the link, how to try it and the source are required.",
+      "type": "object",
+      "required": ["skill", "title", "status", "url", "try", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "skill": { "$ref": "#/$defs/slug" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "status": { "const": "live" },
+        "summary": { "type": ["string", "null"], "maxLength": 600 },
+        "url": { "$ref": "#/$defs/httpsUrl" },
+        "try": { "type": "string", "minLength": 10, "maxLength": 600 },
+        "source": { "$ref": "#/$defs/repoPath" },
+        "tests": { "anyOf": [{ "$ref": "#/$defs/repoPath" }, { "type": "null" }] },
+        "runs": {
+          "description": "Optional public JSON endpoint, see runs.schema.json.",
+          "anyOf": [{ "$ref": "#/$defs/httpsUrl" }, { "type": "null" }]
+        }
+      }
+    }
+  }
+}

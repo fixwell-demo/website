@@ -1,0 +1,22 @@
+{
+    "name": "fixwell-demo/website",
+    "description": "Development tooling for the Fixwell demo website.",
+    "type": "project",
+    "license": "MIT",
+    "require-dev": {
+        "dealerdirect/phpcodesniffer-composer-installer": "^1.2",
+        "wp-coding-standards/wpcs": "^3.4"
+    },
+    "config": {
+        "allow-plugins": {
+            "dealerdirect/phpcodesniffer-composer-installer": true
+        },
+        "platform": {
+            "php": "8.2.0"
+        },
+        "sort-packages": true
+    },
+    "scripts": {
+        "lint": "phpcs"
+    }
+}
