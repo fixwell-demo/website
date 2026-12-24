@@ -51,13 +51,9 @@ export-templates: ## Write the Elementor pages back to provision/elementor/templ
 
 lint: env vendor/.installed ## Check the PHP, the shell scripts and the Compose file
 	vendor/bin/phpcs
-	@if command -v shellcheck >/dev/null 2>&1; then \
-		set -x; shellcheck bin/*.sh provision/*.sh tests/*.sh deploy/*.sh; \
-	else \
-		set -x; docker run --rm -v "$(CURDIR)/bin:/mnt/bin:ro" -v "$(CURDIR)/provision:/mnt/provision:ro" \
-			-v "$(CURDIR)/tests:/mnt/tests:ro" -v "$(CURDIR)/deploy:/mnt/deploy:ro" \
-			koalaman/shellcheck:v0.12.0 bin/*.sh provision/*.sh tests/*.sh deploy/*.sh; \
-	fi
+	docker run --rm -v "$(CURDIR)/bin:/mnt/bin:ro" -v "$(CURDIR)/provision:/mnt/provision:ro" \
+		-v "$(CURDIR)/tests:/mnt/tests:ro" -v "$(CURDIR)/deploy:/mnt/deploy:ro" \
+		koalaman/shellcheck:v0.12.0 bin/*.sh provision/*.sh tests/*.sh deploy/*.sh
 	docker compose config -q
 
 test: deps ## Run all checks
