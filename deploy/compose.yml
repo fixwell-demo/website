@@ -32,8 +32,9 @@ services:
     healthcheck:
       test: ["CMD", "/opt/fixwell/deploy/healthcheck.sh"]
       interval: 5s
-      timeout: 5s
-      retries: 3
+      # Room for a busy moment: Traefik drops the site while it is unhealthy.
+      timeout: 10s
+      retries: 6
       # The first start installs and seeds the site before Apache listens.
       start_period: 150s
     labels:
