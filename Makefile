@@ -44,7 +44,8 @@ lint: env vendor/.installed ## Check the PHP, the shell scripts and the Compose 
 	@if command -v shellcheck >/dev/null 2>&1; then \
 		set -x; shellcheck bin/*.sh provision/*.sh tests/*.sh; \
 	else \
-		set -x; docker run --rm -v "$(CURDIR):/mnt" koalaman/shellcheck:stable bin/*.sh provision/*.sh tests/*.sh; \
+		set -x; docker run --rm -v "$(CURDIR)/bin:/mnt/bin:ro" -v "$(CURDIR)/provision:/mnt/provision:ro" \
+			-v "$(CURDIR)/tests:/mnt/tests:ro" koalaman/shellcheck:v0.12.0 bin/*.sh provision/*.sh tests/*.sh; \
 	fi
 	docker compose config -q
 
