@@ -19,6 +19,13 @@ done
 author_login=fixwell-team
 [[ "${WP_ADMIN_USER,,}" != "$author_login" ]] || die "WP_ADMIN_USER must not be '$author_login'"
 
+# Pages marked "elementor" in pages.tsv take their content from a template, never from HTML.
+elementor_dir="${FIXWELL_ELEMENTOR_DIR:-$dir/elementor}"
+while IFS=$'\t' read -r -u 3 slug _ _ kind _ || [[ -n "$slug" ]]; do
+    template="$elementor_dir/templates/$slug.json"
+    [[ "$kind" != elementor || -f "$template" ]] || die "'$slug' is an Elementor page but $template is missing"
+done 3<"$dir/content/pages.tsv"
+
 # The --url keeps WordPress from guessing it from a request that does not exist.
 wp() { command wp --url="$WP_HOME" "$@"; }
 
@@ -97,6 +104,10 @@ for kind in theme plugin; do
             wp "$kind" install "$slug" --version="$version" --force >/dev/null
         fi
         case "$status" in
+            parent)
+                # Installed at its pin for a child theme; never activated itself.
+                [[ "$kind" == theme ]] || die "status 'parent' is for themes only ($slug)"
+                ;;
             active)
                 wp "$kind" is-active "$slug" || wp "$kind" activate "$slug" >/dev/null
                 ;;
@@ -110,6 +121,8 @@ for kind in theme plugin; do
         esac
     done 3<"$dir/${kind}s.txt"
 done
+# The project's own theme, mounted from the repository.
+wp theme is-active fixwell || wp theme activate fixwell >/dev/null
 
 log 'remove default content'
 for leftover in post:hello-world:any page:sample-page:any page:privacy-policy:draft; do
@@ -142,7 +155,7 @@ fi
 author="$(wp user get "$author_login" --field=ID)"
 
 log 'pages and posts'
-seed() { # type, slug, title, extra wp post create argument
+seed() { # type, slug, title, extra wp post create argument, [kind], [excerpt]
     local existing
     existing="$(post_id "$1" "$2")"
     if [[ -n "$existing" ]]; then
@@ -150,17 +163,34 @@ seed() { # type, slug, title, extra wp post create argument
             # Saved as the administrator, so that WordPress does not filter HTML out of the content.
             wp post update "$existing" --post_author="$author" --user="$WP_ADMIN_USER" >/dev/null
         fi
+        # Written only when it differs, so that a run with nothing to do leaves post_modified alone.
+        if [[ -n "${6:-}" && "$(wp post get "$existing" --field=post_excerpt)" != "$6" ]]; then
+            wp post update "$existing" --post_excerpt="$6" --user="$WP_ADMIN_USER" >/dev/null
+        fi
+        if [[ "$4" == --menu_order=* && "$(wp post get "$existing" --field=menu_order)" != "${4#*=}" ]]; then
+            wp post update "$existing" "$4" --user="$WP_ADMIN_USER" >/dev/null
+        fi
         return 0
     fi
-    wp post create "$dir/content/$1s/$2.html" --post_type="$1" --post_status=publish \
+    # An Elementor page gets its content from the elementor step below.
+    local -a content=() excerpt=()
+    [[ "${5:-}" == elementor ]] || content=("$dir/content/$1s/$2.html")
+    [[ -z "${6:-}" ]] || excerpt=(--post_excerpt="$6")
+    wp post create "${content[@]}" "${excerpt[@]}" --post_type="$1" --post_status=publish \
         --post_name="$2" --post_title="$3" --post_author="$author" "$4" >/dev/null
 }
-while IFS=$'\t' read -r -u 3 slug title order || [[ -n "$slug" ]]; do
-    seed page "$slug" "$title" --menu_order="$order"
+while IFS=$'\t' read -r -u 3 slug title order kind summary || [[ -n "$slug" ]]; do
+    # The summary describes the page on search result cards.
+    seed page "$slug" "$title" --menu_order="$order" "$kind" "$summary"
 done 3<"$dir/content/pages.tsv"
 while IFS=$'\t' read -r -u 3 slug title date || [[ -n "$slug" ]]; do
     seed post "$slug" "$title" --post_date="$date 09:00:00"
 done 3<"$dir/content/posts.tsv"
+
+# Before the ownership step: the library templates are created by the administrator.
+log 'elementor'
+# --user: without one Elementor refuses to save and WordPress filters the content.
+wp eval-file "$dir/elementor/apply.php" --user="$WP_ADMIN_USER"
 
 log 'content ownership'
 # Plugins publish posts of their own (Elementor's default kit) as the first user, and any
@@ -173,44 +203,52 @@ if [[ -n "$owned" ]]; then
     wp post update "${owned_ids[@]}" --post_author="$author" --user="$WP_ADMIN_USER" >/dev/null
 fi
 
-log 'front page'
+log 'front page and posts page'
 home_id="$(post_id page home)"
 wp option update page_on_front "$home_id" >/dev/null
 wp option update show_on_front page >/dev/null
+wp option update page_for_posts "$(post_id page advice)" >/dev/null
 
-log 'primary menu'
-menus="$(wp menu list --fields=slug --format=csv)"
-if ! grep -qx primary <<<"$menus"; then
-    wp menu create primary >/dev/null
-fi
-# Every page is checked on its own, so a partly built menu is completed.
-items="$(wp menu item list primary --fields=object_id,db_id --format=csv)"
-page_ids=()
-while IFS=$'\t' read -r -u 3 slug title _ || [[ -n "$slug" ]]; do
-    id="$(post_id page "$slug")"
-    page_ids+=("$id")
-    if ! grep -q "^$id," <<<"$items"; then
-        wp menu item add-post primary "$id" --title="$title" >/dev/null
+# Every menu holds the seeded pages, in the order of pages.tsv.
+ensure_menu() { # menu name, theme location
+    local menus items current slug title id object_id item_id position
+    local page_ids=()
+    menus="$(wp menu list --fields=slug --format=csv)"
+    if ! grep -qx "$1" <<<"$menus"; then
+        wp menu create "$1" >/dev/null
     fi
-done 3<"$dir/content/pages.tsv"
+    # Every page is checked on its own, so a partly built menu is completed.
+    items="$(wp menu item list "$1" --fields=object_id,db_id --format=csv)"
+    while IFS=$'\t' read -r -u 3 slug title _ || [[ -n "$slug" ]]; do
+        id="$(post_id page "$slug")"
+        page_ids+=("$id")
+        if ! grep -q "^$id," <<<"$items"; then
+            wp menu item add-post "$1" "$id" --title="$title" >/dev/null
+        fi
+    done 3<"$dir/content/pages.tsv"
 
-# A re-added item lands at the end. Compare the order of our pages only, and write
-# menu_order directly: `menu item update --position` can misplace items after a deletion.
-items="$(wp menu item list primary --fields=object_id,db_id --format=csv)"
-current=''
-while IFS=, read -r object_id _; do
-    [[ " ${page_ids[*]} " != *" $object_id "* ]] || current+="$object_id "
-done <<<"$items"
-if [[ "$current" != "${page_ids[*]} " ]]; then
-    position=0
-    for id in "${page_ids[@]}"; do
-        position=$((position + 1))
-        item_id="$(awk -F, -v id="$id" '$1 == id { print $2; exit }' <<<"$items")"
-        wp post update "$item_id" --menu_order="$position" >/dev/null
-    done
-fi
+    # A re-added item lands at the end. Compare the order of our pages only, and write
+    # menu_order directly: `menu item update --position` can misplace items after a deletion.
+    items="$(wp menu item list "$1" --fields=object_id,db_id --format=csv)"
+    current=''
+    while IFS=, read -r object_id _; do
+        [[ " ${page_ids[*]} " != *" $object_id "* ]] || current+="$object_id "
+    done <<<"$items"
+    if [[ "$current" != "${page_ids[*]} " ]]; then
+        position=0
+        for id in "${page_ids[@]}"; do
+            position=$((position + 1))
+            item_id="$(awk -F, -v id="$id" '$1 == id { print $2; exit }' <<<"$items")"
+            wp post update "$item_id" --menu_order="$position" >/dev/null
+        done
+    fi
 
-# menu-1 is the header location of Hello Elementor.
-locations="$(wp menu location list --format=csv)"
-grep -q '^menu-1,' <<<"$locations" || die 'the active theme has no menu-1 location'
-wp menu location assign primary menu-1 >/dev/null
+    locations="$(wp menu location list --format=csv)"
+    grep -q "^$2," <<<"$locations" || die "the active theme has no $2 location"
+    wp menu location assign "$1" "$2" >/dev/null
+}
+
+log 'menus'
+# The header and footer locations are registered by Hello Elementor.
+ensure_menu primary menu-1
+ensure_menu footer menu-2

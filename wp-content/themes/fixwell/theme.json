@@ -1,0 +1,93 @@
+{
+  "$schema": "https://schemas.wp.org/trunk/theme.json",
+  "version": 3,
+  "settings": {
+    "layout": {
+      "contentSize": "720px",
+      "wideSize": "1140px"
+    },
+    "color": {
+      "defaultPalette": false,
+      "palette": [
+        { "slug": "ink", "name": "Ink", "color": "#12263A" },
+        { "slug": "primary", "name": "Teal", "color": "#0B6E6E" },
+        { "slug": "accent", "name": "Amber", "color": "#F2A541" },
+        { "slug": "surface", "name": "Surface", "color": "#F7F5F0" },
+        { "slug": "white", "name": "White", "color": "#FFFFFF" },
+        { "slug": "border", "name": "Border", "color": "#E3DED3" },
+        { "slug": "muted", "name": "Muted text", "color": "#4A5A6A" }
+      ]
+    },
+    "typography": {
+      "fluid": false,
+      "fontFamilies": [
+        {
+          "slug": "heading",
+          "name": "Manrope",
+          "fontFamily": "\"Manrope Variable\", system-ui, sans-serif",
+          "fontFace": [
+            {
+              "fontFamily": "Manrope Variable",
+              "fontStyle": "normal",
+              "fontWeight": "200 800",
+              "fontDisplay": "swap",
+              "src": ["file:./assets/fonts/manrope-latin-wght-normal.woff2"]
+            }
+          ]
+        },
+        {
+          "slug": "body",
+          "name": "System",
+          "fontFamily": "system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif"
+        }
+      ],
+      "fontSizes": [
+        { "slug": "small", "name": "Small", "size": "0.875rem" },
+        { "slug": "medium", "name": "Medium", "size": "1.0625rem" },
+        { "slug": "large", "name": "Large", "size": "clamp(1.25rem, 1.15rem + 0.45vw, 1.5rem)" },
+        { "slug": "x-large", "name": "Extra large", "size": "clamp(1.5rem, 1.25rem + 1.1vw, 2.25rem)" },
+        { "slug": "xx-large", "name": "Huge", "size": "clamp(2rem, 1.5rem + 2.1vw, 3.25rem)" }
+      ]
+    },
+    "spacing": {
+      "defaultSpacingSizes": false,
+      "spacingSizes": [
+        { "slug": "20", "name": "Small", "size": "0.75rem" },
+        { "slug": "30", "name": "Medium", "size": "1.5rem" },
+        { "slug": "40", "name": "Large", "size": "clamp(2rem, 1.5rem + 2vw, 3rem)" },
+        { "slug": "50", "name": "Section", "size": "clamp(3rem, 2rem + 4vw, 5.5rem)" }
+      ]
+    }
+  },
+  "styles": {
+    "color": {
+      "background": "var(--wp--preset--color--white)",
+      "text": "var(--wp--preset--color--ink)"
+    },
+    "typography": {
+      "fontFamily": "var(--wp--preset--font-family--body)",
+      "fontSize": "var(--wp--preset--font-size--medium)",
+      "lineHeight": "1.6"
+    },
+    "elements": {
+      "link": {
+        "color": { "text": "var(--wp--preset--color--primary)" }
+      },
+      "heading": {
+        "color": { "text": "var(--wp--preset--color--ink)" },
+        "typography": {
+          "fontFamily": "var(--wp--preset--font-family--heading)",
+          "fontWeight": "700",
+          "lineHeight": "1.2"
+        }
+      },
+      "button": {
+        "color": {
+          "background": "var(--wp--preset--color--accent)",
+          "text": "var(--wp--preset--color--ink)"
+        },
+        "border": { "radius": "8px", "width": "0" }
+      }
+    }
+  }
+}

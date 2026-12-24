@@ -9,12 +9,19 @@ and all data is made up.
 
 ## What is in here
 
+When finished, the project contains:
+
 - **WordPress** in Docker, reproducible from this repository
 - **Elementor** pages built from exported templates, plus a custom Elementor widget
 - A custom **theme** (child of Hello Elementor) and a custom **plugin** (`fixwell-connect`)
 - **WooCommerce** shop with fictional products
 - Forms and orders sent to other systems through signed webhooks and the REST API
 - A documented **hardening** checklist, applied by script
+
+Today the repository has WordPress with provisioning, the `fixwell` child theme, the
+Elementor pages (Home, Services, About, Contact) and the demo notice as a must-use plugin.
+The custom plugin, the custom widget, the shop, the webhooks and the hardening checklist
+are not in the repository yet.
 
 ## Demonstrated features
 
@@ -37,20 +44,28 @@ its source and tests are.
 
 Start it with `make up provision`, then open http://localhost:8080. `make up` creates
 `.env` with random secrets if there is none, and starts WordPress and MariaDB. `make provision`
-installs WordPress, the pinned theme and plugins, and seeds the fictional pages and posts.
-Running `make provision` again creates nothing twice. Each run enforces the pinned versions,
-the site address, and the admin password and email from `.env`; it moves published content
-to the `fixwell-team` author, and it stops if there is an administrator other than the configured one.
+installs WordPress, the pinned parent theme and plugins, activates the `fixwell` theme, and seeds the
+fictional pages and posts. Running `make provision` again creates nothing twice. Each run enforces the
+pinned core, plugin and parent theme versions, the site address, the admin password and email from `.env`,
+the content author (`fixwell-team`), the menus, the page summaries and the Elementor kit settings.
+It stops if there is an administrator other than the configured one. An Elementor page template is applied
+when its file has changed; a page edited in the Elementor editor is left as it is until it is exported with
+`make export-templates` or the site is reset with `make reset`.
 
 Run every check with `make test`. It runs lint, the `.env` generator and showcase tests,
 then starts the stack, provisions it, runs the provisioning test and the Playwright smoke tests.
 
 | Target | What it does |
 |---|---|
+| `make env` | Create `.env` with random secrets (never overwrites) |
+| `make up` | Start WordPress and the database |
+| `make provision` | Install and configure the site |
 | `make down` | Stop the stack and keep the data |
 | `make reset` | Delete all data, then start and provision again |
 | `make wp cmd="plugin list"` | Run WP-CLI in the helper container |
+| `make export-templates` | Write the Elementor pages back to `provision/elementor/templates/` |
 | `make lint` | Check the PHP (PHPCS), the shell scripts (ShellCheck) and the Compose file |
+| `make test` | Run all checks, including the provisioning and browser tests |
 | `make deps` | Install the development tools (Composer, npm, Chromium for Playwright) |
 
 `make help` lists every target.
@@ -69,9 +84,45 @@ to the same address, as provisioning and the smoke tests use it.
 | WP-CLI image | `wordpress:cli-3.0.1-php8.3` | `compose.yml` |
 | MariaDB image | `mariadb:11.8.10` | `compose.yml` |
 | WordPress core | 7.2 | `provision/core.txt` |
-| Hello Elementor (theme, active) | 3.5.2 | `provision/themes.txt` |
-| Elementor (plugin, active) | 4.4.4 | `provision/plugins.txt` |
-| WooCommerce (plugin, inactive) | 11.4.1 | `provision/plugins.txt` |
+| Hello Elementor (theme, status `parent`) | 3.5.2 | `provision/themes.txt` |
+| Elementor (plugin, status `active`) | 4.4.4 | `provision/plugins.txt` |
+| WooCommerce (plugin, status `inactive`) | 11.4.1 | `provision/plugins.txt` |
+| `fixwell` (child theme, in this repository) | 1.0.0 | `wp-content/themes/fixwell/style.css` |
+
+## Theme
+
+The `fixwell` child theme of Hello Elementor lives in `wp-content/themes/fixwell/`. It provides:
+
+- a header with a menu that collapses on narrow screens, and a footer with the contact details and opening hours
+- templates for the posts page, single posts, post cards, search results and the 404 page
+- design tokens in `theme.json` (colours, the heading font, spacing)
+- the heading font, Manrope, self-hosted in `assets/fonts/` with its SIL Open Font License in the same folder
+- `fx-*` utility classes in `assets/css/theme.css`, used by the Elementor templates
+
+The theme loads nothing from another host, and Elementor's Google Fonts output is turned off.
+
+## Elementor pages
+
+Home, Services, About and Contact are Elementor pages. Their templates are committed under
+`provision/elementor/templates/` in Elementor's export format. The kit (colours, fonts and
+container width) is in `provision/elementor/kit.json`. Provisioning applies both through
+`provision/elementor/apply.php`. It writes a template only when its file has changed since the
+last run, and it reads back what Elementor stored before recording the template as applied.
+Only free Elementor widgets are used.
+
+**Changing a page:**
+
+1. Edit the page in the Elementor editor on the local site (http://localhost:8080).
+2. Run `make export-templates`. It writes the template file of every Elementor page.
+3. Commit the template files that changed.
+
+**Adding a page:** add a row marked `elementor` to `provision/content/pages.tsv`, create the page with that
+slug and build it in the editor, run `make export-templates`, update the page lists in
+`tests/provision.test.sh`, then commit the new template (provisioning stops while an `elementor` row has
+no template file).
+
+A committed template file can also be imported into Elementor's template library with
+Elementor's own importer, for example `wp elementor library import <file>`.
 
 ## Tests
 
@@ -79,8 +130,8 @@ to the same address, as provisioning and the smoke tests use it.
 |---|---|
 | `tests/make-env.test.sh` | `bin/make-env.sh` on a copy of the repo: file mode, secret length and uniqueness, defaults, and that a second run changes nothing |
 | `tests/showcase.test.mjs` | `showcase.yml` against the hub's schema, the project name, unique skill slugs and that every path exists |
-| `tests/provision.test.sh` | The running site: pinned themes and plugins, options, seeded content, menu, and that provisioning is idempotent and repairs a drifted plugin |
-| `tests/e2e/smoke.spec.ts` | In a browser at desktop (1280 px) and phone (375 px) widths: pages load without horizontal scroll, the demo notice and `noindex` markers are present, and the menu navigates |
+| `tests/provision.test.sh` | The running site: pinned versions, options, the admin account, seeded content, menus, the Elementor pages and the kit colours. It is also run against a damaged site (drifted versions, address, password, author, menu, page summaries, Elementor page templates, a deleted template hash, a stray administrator), and checks that a second provisioning run repairs each one and changes nothing. Failure cases must stop provisioning: an invalid template, an unknown widget and a missing template file |
+| `tests/e2e/smoke.spec.ts` | In a browser at desktop (1280 px) and phone (375 px) widths: pages load without horizontal scroll and show the demo notice, the menu navigates and highlights the blog only inside it, the contact details and opening hours appear, search results describe pages by their summary, and the embedded view shows the notice and asks nothing of other hosts. It also checks the `noindex` meta tag and the `X-Robots-Tag` header, and that the phone menu is open without scripts or when the script fails to load |
 
 CI (`.github/workflows/ci.yml`) runs lint, these tests and the `composer audit` and
 `npm audit` dependency checks on every pull request.
