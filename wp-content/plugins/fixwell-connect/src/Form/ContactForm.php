@@ -30,6 +30,12 @@ final class ContactForm {
 	/** A field no person sees; a bot that fills every field fills it. */
 	public const HONEYPOT_FIELD = 'fixwell_website';
 
+	/** A person needs at least this long to fill the form; a quicker first submission is a bot's. */
+	public const MIN_AGE = 3;
+
+	/** Marks, among the errors of a refused submission, a form that was sent too late. */
+	public const EXPIRED = 'form';
+
 	private const FIELDS = array( 'name', 'email', 'phone', 'service', 'preferred_date', 'postcode', 'message', 'consent' );
 
 	/** Feedback kept at once. A fixed number of slots, so refused submissions cannot fill the database. */
@@ -136,9 +142,12 @@ final class ContactForm {
 		$token  = isset( $_GET['fixwell_form'] ) && is_string( $_GET['fixwell_form'] ) ? sanitize_key( $_GET['fixwell_form'] ) : '';
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 
-		$feedback = 'invalid' === $result ? $this->recall( $token ) : null;
+		$feedback = 'invalid' === $result || 'error' === $result ? $this->recall( $token ) : null;
 		$values   = $feedback['values'] ?? array();
 		$errors   = $feedback['errors'] ?? array();
+		// Feedback exists only for a submission that was old enough, so its sender may answer at
+		// once; otherwise a quick correction would be taken for a bot and dropped.
+		$rendered = $this->clock->now()->getTimestamp() - ( null === $feedback ? 0 : self::MIN_AGE );
 
 		ob_start();
 		?>
@@ -147,7 +156,7 @@ final class ContactForm {
 			<form class="fx-form" method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 				<input type="hidden" name="action" value="<?php echo esc_attr( self::ACTION ); ?>">
 				<?php wp_nonce_field( self::ACTION, self::NONCE_FIELD, false ); ?>
-				<input type="hidden" name="<?php echo esc_attr( self::TOKEN_FIELD ); ?>" value="<?php echo esc_attr( $this->render_token( $this->clock->now()->getTimestamp() ) ); ?>">
+				<input type="hidden" name="<?php echo esc_attr( self::TOKEN_FIELD ); ?>" value="<?php echo esc_attr( $this->render_token( $rendered ) ); ?>">
 				<input type="hidden" name="page_url" value="<?php echo esc_url( $this->current_page() ); ?>">
 				<div class="fx-form__trap" aria-hidden="true">
 					<label for="fixwell-website"><?php esc_html_e( 'Leave this field empty', 'fixwell-connect' ); ?></label>
@@ -202,16 +211,19 @@ final class ContactForm {
 			return;
 		}
 
-		$ok = 'sent' === $result;
+		$ok      = 'sent' === $result;
+		$message = isset( $errors[ self::EXPIRED ] )
+			? __( 'Your form expired before it was sent. Please check it and send it again.', 'fixwell-connect' )
+			: $messages[ $result ];
+		// Only the errors of fields are listed.
+		$errors = array_intersect_key( $errors, array_flip( self::FIELDS ) );
 		?>
 		<div class="fx-form__status fx-form__status--<?php echo $ok ? 'ok' : 'error'; ?>" role="<?php echo $ok ? 'status' : 'alert'; ?>">
-			<p><?php echo esc_html( $messages[ $result ] ); ?></p>
+			<p><?php echo esc_html( $message ); ?></p>
 			<?php if ( array() !== $errors ) : ?>
 				<ul>
 					<?php foreach ( $errors as $field => $code ) : ?>
-						<?php if ( in_array( $field, self::FIELDS, true ) ) : ?>
-							<li><a href="#fixwell-<?php echo esc_attr( $field ); ?>"><?php echo esc_html( $this->error_text( $field, $code ) ); ?></a></li>
-						<?php endif; ?>
+						<li><a href="#fixwell-<?php echo esc_attr( $field ); ?>"><?php echo esc_html( $this->error_text( $field, $code ) ); ?></a></li>
 					<?php endforeach; ?>
 				</ul>
 			<?php endif; ?>

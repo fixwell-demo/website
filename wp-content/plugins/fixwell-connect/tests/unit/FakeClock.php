@@ -43,6 +43,15 @@ final class FakeClock implements Clock {
 	}
 
 	/**
+	 * Lets time pass.
+	 *
+	 * @param int $seconds Seconds.
+	 */
+	public function advance( int $seconds ): void {
+		$this->now = $this->now->modify( "+$seconds seconds" );
+	}
+
+	/**
 	 * The set time.
 	 */
 	public function now(): DateTimeImmutable {

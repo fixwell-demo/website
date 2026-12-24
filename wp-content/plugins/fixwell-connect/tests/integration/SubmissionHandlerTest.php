@@ -99,11 +99,95 @@ final class SubmissionHandlerTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * A real visitor with an old tab is asked to send again.
+	 * A real visitor with an old tab is asked to send again and keeps what they wrote.
 	 */
-	public function test_an_expired_form_is_an_error_and_nothing_happens(): void {
-		$this->assertSame( 'error', $this->result_of( $this->submit( $this->post( array(), 7201 ) ) ) );
+	public function test_an_expired_form_is_an_error_that_keeps_the_values(): void {
+		$url = $this->submit( $this->post( array(), 7201 ) );
+
+		$this->assertSame( 'error', $this->result_of( $url ) );
 		$this->assert_nothing_happened();
+		$this->assertStringNotContainsString( 'ines', $url );
+
+		$html = $this->rendered_after( $url );
+		$this->assertStringContainsString( 'Your form expired before it was sent.', $html );
+		$this->assertStringContainsString( 'value="ines.d@example.com"', $html );
+		$this->assertStringContainsString( 'value="Ines Demarest"', $html );
+		$this->assertStringNotContainsString( '<ul>', $html );
+		$this->assertSame( 3, $this->plugin->contact_form()->token_age( $this->token_in( $html ) ) );
+	}
+
+	/**
+	 * A corrected form can be sent again at once, whichever way it was refused.
+	 *
+	 * @param array<string, string> $overrides What is wrong.
+	 * @param int                   $age       Age of the refused form.
+	 * @dataProvider refusals
+	 */
+	public function test_a_refused_form_can_be_sent_again_at_once( array $overrides, int $age ): void {
+		$token = $this->token_in( $this->rendered_after( $this->submit( $this->post( $overrides, $age ) ) ) );
+		$this->clock->advance( 1 );
+
+		$url = $this->submit( $this->post( array( 'fixwell_rendered' => $token ) ) );
+
+		$this->assertSame( 'sent', $this->result_of( $url ) );
+		$this->assertCount( 1, $this->stored() );
+		$this->assertCount( 1, $this->requests );
+	}
+
+	/**
+	 * Ways to be refused.
+	 */
+	public static function refusals(): array {
+		return array(
+			'invalid' => array( array( 'email' => 'x' ), 10 ),
+			'expired' => array( array(), 7201 ),
+		);
+	}
+
+	/**
+	 * A bot gets no old token by trying again.
+	 */
+	public function test_a_bot_that_posts_twice_quickly_is_still_dropped(): void {
+		$post = $this->post( array(), 0 );
+		$this->assertSame( home_url( '/?page_id=7&fixwell_inquiry=sent' ) . '#fixwell-form', $this->submit( $post ) );
+		$this->clock->advance( 1 );
+		$this->assertSame( home_url( '/?page_id=7&fixwell_inquiry=sent' ) . '#fixwell-form', $this->submit( $post ) );
+		$this->assert_nothing_happened();
+	}
+
+	/**
+	 * Without feedback a result in the address gives no old token.
+	 */
+	public function test_a_made_up_address_gets_a_first_render_token(): void {
+		foreach ( array( 'invalid', 'error' ) as $result ) {
+			$html = $this->rendered_after( home_url( "/?fixwell_inquiry=$result&fixwell_form=1-" . str_repeat( 'a', 32 ) ) );
+
+			$this->assertSame( 0, $this->plugin->contact_form()->token_age( $this->token_in( $html ) ) );
+		}
+	}
+
+	/**
+	 * The form as the browser gets it after a redirect.
+	 *
+	 * @param string $url Redirect address.
+	 */
+	private function rendered_after( string $url ): string {
+		parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $_GET );
+		$html = $this->plugin->contact_form()->render();
+		$_GET = array();
+
+		return $html;
+	}
+
+	/**
+	 * The render token of a form.
+	 *
+	 * @param string $html Form.
+	 */
+	private function token_in( string $html ): string {
+		$this->assertSame( 1, preg_match( '/name="fixwell_rendered" value="([^"]+)"/', $html, $match ) );
+
+		return $match[1];
 	}
 
 	/**
