@@ -6,8 +6,8 @@ entries:
     status: planned
     url:
     try:
-    source:
-    tests:
+    source: provision/
+    tests: tests/provision.test.sh
     runs:
   - skill: elementor-pages
     title: Elementor pages from templates, and a custom Elementor widget
@@ -18,7 +18,7 @@ entries:
     tests:
     runs:
   - skill: wordpress-custom-theme
-    title: Custom theme: child of Hello Elementor with template parts
+    title: 'Custom theme: child of Hello Elementor with template parts'
     status: planned
     url:
     try:
@@ -26,7 +26,7 @@ entries:
     tests:
     runs:
   - skill: wordpress-custom-plugin
-    title: Custom plugin: settings, REST routes, WP-CLI command, tests
+    title: 'Custom plugin: settings, REST routes, WP-CLI command, tests'
     status: planned
     url:
     try:
