@@ -19,6 +19,13 @@ done
 author_login=fixwell-team
 [[ "${WP_ADMIN_USER,,}" != "$author_login" ]] || die "WP_ADMIN_USER must not be '$author_login'"
 
+# Pages marked "elementor" in pages.tsv take their content from a template, never from HTML.
+elementor_dir="${FIXWELL_ELEMENTOR_DIR:-$dir/elementor}"
+while IFS=$'\t' read -r -u 3 slug _ _ kind || [[ -n "$slug" ]]; do
+    template="$elementor_dir/templates/$slug.json"
+    [[ "$kind" != elementor || -f "$template" ]] || die "'$slug' is an Elementor page but $template is missing"
+done 3<"$dir/content/pages.tsv"
+
 # The --url keeps WordPress from guessing it from a request that does not exist.
 wp() { command wp --url="$WP_HOME" "$@"; }
 
@@ -148,7 +155,7 @@ fi
 author="$(wp user get "$author_login" --field=ID)"
 
 log 'pages and posts'
-seed() { # type, slug, title, extra wp post create argument
+seed() { # type, slug, title, extra wp post create argument, [kind]
     local existing
     existing="$(post_id "$1" "$2")"
     if [[ -n "$existing" ]]; then
@@ -158,14 +165,14 @@ seed() { # type, slug, title, extra wp post create argument
         fi
         return 0
     fi
-    # A page with an Elementor template gets its content from the elementor step below.
+    # An Elementor page gets its content from the elementor step below.
     local -a content=()
-    [[ -f "$dir/elementor/templates/$2.json" ]] || content=("$dir/content/$1s/$2.html")
+    [[ "${5:-}" == elementor ]] || content=("$dir/content/$1s/$2.html")
     wp post create "${content[@]}" --post_type="$1" --post_status=publish \
         --post_name="$2" --post_title="$3" --post_author="$author" "$4" >/dev/null
 }
-while IFS=$'\t' read -r -u 3 slug title order || [[ -n "$slug" ]]; do
-    seed page "$slug" "$title" --menu_order="$order"
+while IFS=$'\t' read -r -u 3 slug title order kind || [[ -n "$slug" ]]; do
+    seed page "$slug" "$title" --menu_order="$order" "$kind"
 done 3<"$dir/content/pages.tsv"
 while IFS=$'\t' read -r -u 3 slug title date || [[ -n "$slug" ]]; do
     seed post "$slug" "$title" --post_date="$date 09:00:00"

@@ -90,6 +90,26 @@ foreach ( array( 'home', 'services', 'about', 'contact' ) as $slug ) {
     $fact( "elementor.$slug.hash", get_post_meta( $id, '_fixwell_template_hash', true ) );
     $fact( "elementor.$slug.modified", $page ? $page->post_modified_gmt : '' );
 }
+foreach ( array( 'home', 'services', 'about', 'contact' ) as $slug ) {
+    $copies = get_posts(
+        array(
+            'post_type'   => 'elementor_library',
+            'post_status' => array_keys( get_post_stati() ),
+            'numberposts' => -1,
+            'orderby'     => 'ID',
+            'order'       => 'ASC',
+            'meta_key'    => '_fixwell_template_slug',
+            'meta_value'  => $slug,
+        )
+    );
+    $states = array_map(
+        static function ( $item ) {
+            return "$item->ID:$item->post_status";
+        },
+        $copies
+    );
+    $fact( "library.$slug", implode( ' ', $states ) );
+}
 $library = get_posts(
     array(
         'post_type'   => 'elementor_library',
@@ -213,6 +233,11 @@ check 'kit primary colour' '#0B6E6E' "$(fact kit.color.primary)"
 check 'kit container width' 1140 "$(fact kit.container_width)"
 check 'Google Fonts are disabled' disabled "$(fact google_fonts)"
 
+for slug in "${template_slugs[@]}"; do
+    # wp-admin's template import accepts library types only.
+    check "$slug template file is importable as a page" 1 "$(grep -c '^    "type": "page"$' "provision/elementor/templates/$slug.json")"
+done
+
 # A failed export prints nothing to stdout, so it differs too.
 for slug in "${template_slugs[@]}"; do
     if diff <(wp eval-file /provision/elementor/export.php "$slug") "provision/elementor/templates/$slug.json"; then
@@ -262,6 +287,55 @@ else
     ok 'an invalid template makes provisioning exit non-zero'
 fi
 if [[ "$output" == *services.json* ]]; then ok 'the error names the invalid template'; else fail 'the error names the invalid template'; printf '%s\n' "$output"; fi
+
+# A widget Elementor does not know is dropped by save(), which still reports success.
+# shellcheck disable=SC2016 # the container's shell expands these
+if output="$(wpcli bash -c 'set -e; d="$(mktemp -d)"; cp -r /provision/elementor/. "$d"; f="$d/templates/home.json"; sed -i "s/\"widgetType\": \"icon-list\"/\"widgetType\": \"fixwell-unknown\"/" "$f"; echo "broken-hash=$(sha256sum "$f" | cut -d " " -f 1)"; FIXWELL_ELEMENTOR_DIR="$d" bash /provision/provision.sh' 2>&1)"; then
+    fail 'a template with an unknown widget makes provisioning exit non-zero'
+else
+    ok 'a template with an unknown widget makes provisioning exit non-zero'
+fi
+if [[ "$output" == *home.json* && "$output" == *fixwell-unknown* ]]; then ok 'the error names the file and the unknown widget'; else fail 'the error names the file and the unknown widget'; printf '%s\n' "$output"; fi
+broken_hash="$(sed -n 's/^broken-hash=//p' <<<"$output")"
+facts="$(collect)" || fail 'site facts can be read after the unknown-widget run'
+if [[ -n "$broken_hash" && "$(fact elementor.home.hash)" != "$broken_hash" ]]; then ok 'the incomplete page is not recorded as applied'; else fail 'the incomplete page is not recorded as applied'; fi
+if output="$(provision 2>&1)"; then ok 'run from the committed templates afterwards exits 0'; else fail 'run from the committed templates afterwards exits 0'; printf '%s\n' "$output"; fi
+facts="$(collect)" || fail 'site facts can be read after the restoring run'
+check 'the home page carries the committed hash again' "$(file_hash provision/elementor/templates/home.json)" "$(fact elementor.home.hash)"
+if diff <(wp eval-file /provision/elementor/export.php home) provision/elementor/templates/home.json >/dev/null; then ok 'the home page is complete again'; else fail 'the home page is complete again'; fi
+
+# An Elementor page without its template must not be seeded from HTML instead.
+# shellcheck disable=SC2016 # the container's shell expands these
+if output="$(wpcli bash -c 'set -e; d="$(mktemp -d)"; mkdir "$d/templates"; cp /provision/elementor/kit.json "$d/"; cd /provision/elementor/templates; cp home.json services.json about.json "$d/templates/"; FIXWELL_ELEMENTOR_DIR="$d" bash /provision/provision.sh' 2>&1)"; then
+    fail 'a missing page template makes provisioning exit non-zero'
+else
+    ok 'a missing page template makes provisioning exit non-zero'
+fi
+if [[ "$output" == *contact.json* ]]; then ok 'the error names the missing template'; else fail 'the error names the missing template'; printf '%s\n' "$output"; fi
+
+# The same content under another recorded hash, as after an export of an editor change:
+# only the hash is refreshed.
+facts="$(collect)" || fail 'site facts can be read before the stale-hash run'
+home_modified="$(fact elementor.home.modified)"
+home_hash="$(fact elementor.home.hash)"
+if wp post meta update "$(fact home_id)" _fixwell_template_hash stale >/dev/null; then ok 'the home template hash is stale'; else fail 'the home template hash is stale'; fi
+sleep 1
+if output="$(provision 2>&1)"; then ok 'run with a stale hash exits 0'; else fail 'run with a stale hash exits 0'; printf '%s\n' "$output"; fi
+facts="$(collect)" || fail 'site facts can be read after the stale-hash run'
+check 'the stale hash is refreshed' "${home_hash:-missing}" "$(fact elementor.home.hash)"
+check 'equal content is not saved again' "${home_modified:-missing}" "$(fact elementor.home.modified)"
+
+# One library template per page, whatever happened to it.
+original="$(fact library.about)"
+original_id="${original%%:*}"
+if wp eval "wp_trash_post( $original_id );" >/dev/null; then ok 'the about library template is trashed'; else fail 'the about library template is trashed'; fi
+if output="$(provision 2>&1)"; then ok 'run with a trashed library template exits 0'; else fail 'run with a trashed library template exits 0'; printf '%s\n' "$output"; fi
+facts="$(collect)" || fail 'site facts can be read after the trash run'
+check 'the trashed template is restored and nothing is added' "$original_id:publish" "$(fact library.about)"
+if copy_id="$(wp post create --post_type=elementor_library --post_title=Copy --post_status=publish --porcelain)" && wp post meta add "$copy_id" _fixwell_template_slug about >/dev/null; then ok 'a second about library template is in place'; else fail 'a second about library template is in place'; fi
+if output="$(provision 2>&1)"; then ok 'run with a duplicate library template exits 0'; else fail 'run with a duplicate library template exits 0'; printf '%s\n' "$output"; fi
+facts="$(collect)" || fail 'site facts can be read after the duplicate run'
+check 'the duplicate is removed' "$original_id:publish" "$(fact library.about)"
 
 # Partial menu: an item from the middle, so that re-adding it also has to restore the order.
 for menu in primary footer; do
@@ -342,7 +416,11 @@ fi
 if output="$(provision 2>&1)"; then ok 'run after author drift exits 0'; else fail 'run after author drift exits 0'; printf '%s\n' "$output"; fi
 facts="$(collect)" || fail 'site facts can be read after the author run'
 check 'seeded page is back to fixwell-team' 0 "$(fact foreign_authored)"
+modified_before="$(modified)"
+sleep 1
 if output="$(provision 2>&1)" && [[ "$output" == *'elementor: 0 changes'* ]]; then ok 'the run after that changes nothing in Elementor'; else fail 'the run after that changes nothing in Elementor'; printf '%s\n' "$output"; fi
+facts="$(collect)" || fail 'site facts can be read after the second author run'
+if [[ -n "$(fact elementor.about.modified)" ]]; then check 'the run after that does not save the pages again' "$modified_before" "$(modified)"; else fail 'the run after that does not save the pages again'; fi
 
 # An administrator that provisioning did not create
 # Left behind, it would make every later provisioning run fail.

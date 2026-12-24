@@ -54,6 +54,43 @@ function fixwell_canonical( $value ) {
 }
 
 /**
+ * The first difference between a template's elements and the stored ones. Elementor adds or
+ * drops isInner by element kind, so only type, settings, children and optionally ids count.
+ *
+ * @param array  $wanted   Elements of the template.
+ * @param array  $stored   Elements read back from the database.
+ * @param bool   $with_ids Whether element ids must match too.
+ * @param string $path     Position, for the message.
+ * @return string Empty when they are the same.
+ */
+function fixwell_difference( array $wanted, array $stored, $with_ids, $path = 'content' ) {
+	foreach ( array_values( $wanted ) as $index => $element ) {
+		$at    = "{$path}[$index]";
+		$type  = $element['widgetType'] ?? $element['elType'] ?? 'unknown';
+		$other = $stored[ $index ] ?? null;
+		if ( ! $other || ( $other['widgetType'] ?? $other['elType'] ?? '' ) !== $type ) {
+			return "the '$type' element at $at was not stored";
+		}
+		if ( $with_ids && ( $element['id'] ?? '' ) !== ( $other['id'] ?? '' ) ) {
+			return "the id of the '$type' element at $at differs";
+		}
+		$want = (array) ( $element['settings'] ?? array() );
+		$have = (array) ( $other['settings'] ?? array() );
+		foreach ( array_keys( $want + $have ) as $key ) {
+			if ( fixwell_canonical( $want[ $key ] ?? null ) !== fixwell_canonical( $have[ $key ] ?? null ) ) {
+				return "the setting '$key' of the '$type' element at $at differs";
+			}
+		}
+		$inner = fixwell_difference( $element['elements'] ?? array(), $other['elements'] ?? array(), $with_ids, $at );
+		if ( $inner ) {
+			return $inner;
+		}
+	}
+
+	return count( $stored ) > count( $wanted ) ? "$path has more elements than the template" : '';
+}
+
+/**
  * Turns Google Fonts off and drops the pending first-login redirect to Elementor's onboarding.
  *
  * @return int Number of changes.
@@ -106,21 +143,35 @@ function fixwell_apply_kit( array $wanted ) {
 }
 
 /**
- * Saves a template into its page.
+ * Saves a template into its page. save() reports success even when it drops an unknown widget
+ * or filters markup, so what was stored is read back before the hash is recorded.
  *
- * @param array $template Decoded template with 'slug', 'hash' and 'page'.
- * @return int Number of changes.
+ * @param array $template Decoded template with 'slug', 'file', 'hash' and 'page'.
+ * @return string 'saved', 'recorded' when only the hash changed, or empty.
  */
 function fixwell_apply_page( array $template ) {
-	$id = $template['page']->ID;
-	if ( get_post_meta( $id, FIXWELL_HASH_META, true ) === $template['hash'] ) {
-		return 0;
+	$id       = $template['page']->ID;
+	$recorded = get_post_meta( $id, FIXWELL_HASH_META, true );
+	if ( $recorded === $template['hash'] ) {
+		return '';
 	}
-	update_post_meta( $id, '_wp_page_template', 'elementor_header_footer' );
 	$document = Plugin::$instance->documents->get( $id, false );
 	if ( ! $document ) {
 		WP_CLI::error( "Elementor cannot open the page '{$template['slug']}'" );
 	}
+	// An export of an editor change has a new hash for what the page already holds. Without a
+	// recorded hash the page is always saved.
+	if ( $recorded && $document->is_built_with_elementor()
+		&& '' === fixwell_difference( $template['content'], $document->get_elements_data(), true )
+		&& fixwell_canonical( (array) $document->get_data( 'settings' ) ) === fixwell_canonical( $template['settings'] )
+	) {
+		update_post_meta( $id, FIXWELL_HASH_META, $template['hash'] );
+		WP_CLI::log( "elementor: page '{$template['slug']}' already matches its template, hash recorded" );
+		return 'recorded';
+	}
+	// So that a failed save is repeated by the next run.
+	delete_post_meta( $id, FIXWELL_HASH_META );
+	update_post_meta( $id, '_wp_page_template', 'elementor_header_footer' );
 	$document->set_is_built_with_elementor( true );
 	$saved = $document->save(
 		array(
@@ -131,47 +182,75 @@ function fixwell_apply_page( array $template ) {
 	if ( true !== $saved ) {
 		WP_CLI::error( "saving the page '{$template['slug']}' failed; run as an administrator (--user)" );
 	}
+	$difference = fixwell_difference( $template['content'], $document->get_elements_data(), true );
+	if ( $difference ) {
+		WP_CLI::error( "{$template['file']} was not stored completely in the page: $difference" );
+	}
 	update_post_meta( $id, FIXWELL_HASH_META, $template['hash'] );
 	WP_CLI::log( "elementor: page '{$template['slug']}' updated" );
 
-	return 1;
+	return 'saved';
+}
+
+/**
+ * Leaves at most one library template for a page: the oldest, published, even if it was trashed.
+ * Later copies are deleted for good.
+ *
+ * @param string $slug Page slug.
+ * @return array{0: int, 1: int} Its id, or 0, and the number of changes.
+ */
+function fixwell_single_library_template( $slug ) {
+	$ids     = get_posts(
+		array(
+			'post_type'   => 'elementor_library',
+			// 'any' leaves out the trash.
+			'post_status' => array_keys( get_post_stati() ),
+			'numberposts' => -1,
+			'orderby'     => 'ID',
+			'order'       => 'ASC',
+			'fields'      => 'ids',
+			'meta_key'    => FIXWELL_SLUG_META, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- A handful of posts.
+			'meta_value'  => $slug, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+		)
+	);
+	$id      = $ids ? array_shift( $ids ) : 0;
+	$changes = 0;
+	foreach ( $ids as $extra ) {
+		if ( ! wp_delete_post( $extra, true ) ) {
+			WP_CLI::error( "cannot delete the duplicate library template $extra of '$slug'" );
+		}
+		WP_CLI::log( "elementor: duplicate library template '$slug' deleted" );
+		++$changes;
+	}
+	if ( $id && 'publish' !== get_post_status( $id ) ) {
+		wp_untrash_post( $id );
+		wp_publish_post( $id );
+		if ( 'publish' !== get_post_status( $id ) ) {
+			WP_CLI::error( "cannot restore the library template $id of '$slug'" );
+		}
+		WP_CLI::log( "elementor: library template '$slug' restored" );
+		++$changes;
+	}
+
+	return array( $id, $changes );
 }
 
 /**
  * Keeps one template per page in Elementor's library.
  *
- * @param array $template Decoded template with 'slug' and 'hash'.
+ * @param array $template Decoded template with 'slug', 'file' and 'hash'.
  * @return int Number of changes.
  */
 function fixwell_apply_library( array $template ) {
-	$existing = get_posts(
-		array(
-			'post_type'   => 'elementor_library',
-			'post_status' => 'any',
-			'numberposts' => 1,
-			'fields'      => 'ids',
-			'meta_key'    => FIXWELL_SLUG_META, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- A handful of posts.
-			'meta_value'  => $template['slug'], // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-		)
-	);
-	$title    = 'Fixwell – ' . $template['title'];
+	list( $id, $changes ) = fixwell_single_library_template( $template['slug'] );
 
-	if ( $existing ) {
-		$id = $existing[0];
-		if ( get_post_meta( $id, FIXWELL_HASH_META, true ) === $template['hash'] ) {
-			return 0;
-		}
-		$document = Plugin::$instance->documents->get( $id, false );
-		$saved    = $document && true === $document->save(
-			array(
-				'elements' => $template['content'],
-				'settings' => array_merge( $template['settings'], array( 'post_title' => $title ) ),
-			)
-		);
-		if ( ! $saved ) {
-			WP_CLI::error( "saving the library template '{$template['slug']}' failed" );
-		}
-	} else {
+	if ( $id && get_post_meta( $id, FIXWELL_HASH_META, true ) === $template['hash'] ) {
+		return $changes;
+	}
+	$title   = 'Fixwell – ' . $template['title'];
+	$created = ! $id;
+	if ( $created ) {
+		// save_item() ignores the result of its own save(); the read-back below covers it.
 		$id = Plugin::$instance->templates_manager->get_source( 'local' )->save_item(
 			array(
 				'title'         => $title,
@@ -184,11 +263,32 @@ function fixwell_apply_library( array $template ) {
 			WP_CLI::error( "creating the library template '{$template['slug']}' failed: " . $id->get_error_message() );
 		}
 		update_post_meta( $id, FIXWELL_SLUG_META, $template['slug'] );
+		$document = Plugin::$instance->documents->get( $id, false );
+	} else {
+		delete_post_meta( $id, FIXWELL_HASH_META );
+		$document = Plugin::$instance->documents->get( $id, false );
+		$saved    = $document && true === $document->save(
+			array(
+				'elements' => $template['content'],
+				'settings' => array_merge( $template['settings'], array( 'post_title' => $title ) ),
+			)
+		);
+		if ( ! $saved ) {
+			WP_CLI::error( "saving the library template '{$template['slug']}' failed" );
+		}
+	}
+	// save_item() assigns new element ids.
+	$difference = $document ? fixwell_difference( $template['content'], $document->get_elements_data(), false ) : 'it cannot be opened';
+	if ( $difference ) {
+		if ( $created ) {
+			wp_delete_post( $id, true );
+		}
+		WP_CLI::error( "{$template['file']} was not stored completely in the library: $difference" );
 	}
 	update_post_meta( $id, FIXWELL_HASH_META, $template['hash'] );
 	WP_CLI::log( "elementor: library template '{$template['slug']}' saved" );
 
-	return 1;
+	return $changes + 1;
 }
 
 /**
@@ -215,6 +315,7 @@ function fixwell_apply_elementor() {
 		}
 		$templates[] = array(
 			'slug'     => $slug,
+			'file'     => $file,
 			'page'     => $page,
 			'hash'     => hash_file( 'sha256', $file ),
 			'title'    => $data['title'] ?? $page->post_title,
@@ -226,8 +327,11 @@ function fixwell_apply_elementor() {
 	$changes = fixwell_apply_options();
 	$styled  = fixwell_apply_kit( $kit );
 	foreach ( $templates as $template ) {
-		$styled += fixwell_apply_page( $template );
-		$styled += fixwell_apply_library( $template );
+		$page = fixwell_apply_page( $template );
+		// A recorded hash is a change, but nothing to rebuild CSS for.
+		$changes += 'recorded' === $page ? 1 : 0;
+		$styled  += 'saved' === $page ? 1 : 0;
+		$styled  += fixwell_apply_library( $template );
 	}
 	if ( $styled ) {
 		// What `wp elementor flush_css` does.
