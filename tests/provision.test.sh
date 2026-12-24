@@ -320,7 +320,7 @@ if diff <(wp eval-file /provision/elementor/export.php home) provision/elementor
 
 # An Elementor page without its template must not be seeded from HTML instead.
 # shellcheck disable=SC2016 # the container's shell expands these
-if output="$(wpcli bash -c 'set -e; d="$(mktemp -d)"; mkdir "$d/templates"; cp /provision/elementor/kit.json "$d/"; cd /provision/elementor/templates; cp home.json services.json about.json "$d/templates/"; FIXWELL_ELEMENTOR_DIR="$d" bash /provision/provision.sh' 2>&1)"; then
+if output="$(wpcli bash -c 'set -e; d="$(mktemp -d)"; cp -r /provision/elementor/. "$d"; rm "$d/templates/contact.json"; FIXWELL_ELEMENTOR_DIR="$d" bash /provision/provision.sh' 2>&1)"; then
     fail 'a missing page template makes provisioning exit non-zero'
 else
     ok 'a missing page template makes provisioning exit non-zero'
@@ -347,9 +347,13 @@ if output="$(provision 2>&1)"; then ok 'run with a trashed library template exit
 facts="$(collect)" || fail 'site facts can be read after the trash run'
 check 'the trashed template is restored and nothing is added' "$original_id:publish" "$(fact library.about)"
 if copy_id="$(wp post create --post_type=elementor_library --post_title=Copy --post_status=publish --porcelain)" && wp post meta add "$copy_id" _fixwell_template_slug about >/dev/null; then ok 'a second about library template is in place'; else fail 'a second about library template is in place'; fi
+# Only templates this script marked are its own: one a person made, even under the same title, stays.
+if hand_made_id="$(wp post create --post_type=elementor_library --post_title='Fixwell – About' --post_status=publish --porcelain)"; then ok 'a hand-made template with the same title is in place'; else fail 'a hand-made template with the same title is in place'; fi
 if output="$(provision 2>&1)"; then ok 'run with a duplicate library template exits 0'; else fail 'run with a duplicate library template exits 0'; printf '%s\n' "$output"; fi
 facts="$(collect)" || fail 'site facts can be read after the duplicate run'
 check 'the duplicate is removed' "$original_id:publish" "$(fact library.about)"
+check 'the hand-made template is left alone' publish "$(wp post get "${hand_made_id:-0}" --field=post_status 2>/dev/null)"
+if wp post delete "${hand_made_id:-0}" --force >/dev/null; then ok 'the hand-made template is cleaned up'; else fail 'the hand-made template is cleaned up'; fi
 
 # A changed summary is put back.
 if wp post update "$(fact advice_id)" --post_excerpt='changed' --user="$(wp user list --role=administrator --field=user_login)" >/dev/null &&
