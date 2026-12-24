@@ -400,10 +400,29 @@ if [[ -n "$broken_hash" && "$(fact elementor.home.hash)" != "$broken_hash" ]]; t
 check 'the home page keeps its recorded hash' "${home_hash:-missing}" "$(fact elementor.home.hash)"
 check 'the home page is not written' "${home_modified:-missing}" "$(fact elementor.home.modified)"
 if diff <(wp eval-file /provision/elementor/export.php home) provision/elementor/templates/home.json >/dev/null; then ok 'the home page is untouched'; else fail 'the home page is untouched'; fi
+
+# Validation cannot foresee everything save() may drop, so what was stored is read back. Here a
+# hook drops an element on the way in. This calls apply.php alone, not a provisioning run.
+about_export="$(wp eval-file /provision/elementor/export.php about)" || about_export=''
+about_modified="$(fact elementor.about.modified)"
+if wp post meta delete "$(wp post list --post_type=page --post_name__in=about --post_status=publish --format=ids)" _fixwell_template_hash >/dev/null; then ok 'the about template hash is removed'; else fail 'the about template hash is removed'; fi
+sleep 1
+status=0
+# shellcheck disable=SC2016 # PHP variables
+output="$(wp --exec='WP_CLI::add_wp_hook( "elementor/document/save/data", function ( $data ) { if ( ! empty( $data["elements"] ) ) { array_pop( $data["elements"] ); } return $data; } );' \
+    eval-file /provision/elementor/apply.php --user="$admin_login" 2>&1)" || status=$?
+if ((status == 0)); then fail 'an incompletely stored page makes apply.php exit non-zero'; else ok 'an incompletely stored page makes apply.php exit non-zero'; fi
+if [[ "$output" == *'about.json was not stored completely'* ]]; then ok 'the error names the incompletely stored template'; else fail 'the error names the incompletely stored template'; printf '%s\n' "$output"; fi
+facts="$(collect)" || fail 'site facts can be read after the incomplete save'
+if [[ -n "$about_export" && "$(wp eval-file /provision/elementor/export.php about)" == "$about_export" ]]; then ok 'the about page is restored'; else fail 'the about page is restored'; fi
+check 'the restored page keeps its post_modified' "${about_modified:-missing}" "$(fact elementor.about.modified)"
+if [[ -n "$facts" && -z "$(fact elementor.about.hash)" ]]; then ok 'the incomplete save is not recorded'; else fail 'the incomplete save is not recorded'; fi
+
 run provision
 exits_zero 'run from the committed templates afterwards exits 0'
 facts="$(collect)" || fail 'site facts can be read after the restoring run'
 check 'the home page carries the committed hash again' "$(file_hash provision/elementor/templates/home.json)" "$(fact elementor.home.hash)"
+check 'the about page is applied again' "$(file_hash provision/elementor/templates/about.json)" "$(fact elementor.about.hash)"
 if diff <(wp eval-file /provision/elementor/export.php home) provision/elementor/templates/home.json >/dev/null; then ok 'the home page is complete again'; else fail 'the home page is complete again'; fi
 
 # An Elementor page without its template must not be seeded from HTML instead.
