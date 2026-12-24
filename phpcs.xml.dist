@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<ruleset name="Fixwell">
+	<description>WordPress Coding Standards for the project's own PHP.</description>
+
+	<file>wp-content/mu-plugins</file>
+	<!-- Enabled by later slices: PHPCS fails on a path that does not exist. -->
+	<!-- <file>wp-content/themes/fixwell</file> -->
+	<!-- <file>wp-content/plugins/fixwell-connect</file> -->
+
+	<arg name="extensions" value="php"/>
+	<arg value="sp"/>
+
+	<config name="minimum_wp_version" value="7.1"/>
+
+	<rule ref="WordPress"/>
+	<rule ref="WordPress.WP.I18n">
+		<properties>
+			<property name="text_domain" type="array">
+				<element value="fixwell"/>
+				<element value="fixwell-connect"/>
+			</property>
+		</properties>
+	</rule>
+</ruleset>

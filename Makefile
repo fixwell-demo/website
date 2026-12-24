@@ -1,11 +1,23 @@
 .DEFAULT_GOAL := help
-.PHONY: help env up provision down reset wp lint test
+.PHONY: help env deps up provision down reset wp lint test
 
 help: ## List the targets
 	@grep -E '^[a-z]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
 
 env: ## Create .env with random secrets (never overwrites)
 	bin/make-env.sh
+
+# Stamp files: reinstall only when a lockfile changes.
+vendor/.installed: composer.json composer.lock
+	composer install --no-interaction --no-progress
+	@touch $@
+
+node_modules/.installed: package.json package-lock.json
+	npm ci
+	@touch $@
+
+deps: vendor/.installed node_modules/.installed ## Install the development tools
+	npx playwright install chromium
 
 up: env ## Start WordPress and the database
 	docker compose up -d --wait db wordpress
@@ -24,10 +36,16 @@ reset: env ## Delete all data, then start and provision again
 wp: ## Run WP-CLI: make wp cmd="plugin list"
 	docker compose run --rm wpcli wp $(cmd)
 
-lint: env ## Check the configuration
+lint: env deps ## Check the PHP, the shell scripts and the Compose file
+	vendor/bin/phpcs
+	@if command -v shellcheck >/dev/null 2>&1; then \
+		set -x; shellcheck bin/*.sh provision/*.sh tests/*.sh; \
+	else \
+		set -x; docker run --rm -v "$(CURDIR):/mnt" koalaman/shellcheck:stable bin/*.sh provision/*.sh tests/*.sh; \
+	fi
 	docker compose config -q
 
-test: ## Run all checks
+test: deps ## Run all checks
 	$(MAKE) lint
 	tests/make-env.test.sh
 	$(MAKE) up
