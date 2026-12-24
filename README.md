@@ -47,8 +47,10 @@ Start it with `make up provision`, then open http://localhost:8080. `make up` cr
 installs WordPress, the pinned parent theme and plugins, activates the `fixwell` theme, and seeds the
 fictional pages and posts. Running `make provision` again creates nothing twice. Each run enforces the
 pinned core, plugin and parent theme versions, the site address, the admin password and email from `.env`,
-the content author (`fixwell-team`), the menus, the page summaries, the Elementor kit settings and the
-Elementor page templates. It stops if there is an administrator other than the configured one.
+the content author (`fixwell-team`), the menus, the page summaries and the Elementor kit settings.
+It stops if there is an administrator other than the configured one. An Elementor page template is applied
+when its file has changed; a page edited in the Elementor editor is left as it is until it is exported with
+`make export-templates` or the site is reset with `make reset`.
 
 Run every check with `make test`. It runs lint, the `.env` generator and showcase tests,
 then starts the stack, provisions it, runs the provisioning test and the Playwright smoke tests.
@@ -113,6 +115,10 @@ Only free Elementor widgets are used.
 1. Edit the page in the Elementor editor on the local site (http://localhost:8080).
 2. Run `make export-templates`. It writes all four template files.
 3. Commit the template files that changed.
+
+**Adding a page:** add a row marked `elementor` to `provision/content/pages.tsv`, create the page with that
+slug and build it in the editor, run `make export-templates`, then commit the new template (provisioning
+stops while an `elementor` row has no template file).
 
 A committed template file can also be imported into Elementor's template library with
 Elementor's own importer, for example `wp elementor library import <file>`.
