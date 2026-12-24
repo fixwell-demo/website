@@ -8,8 +8,8 @@
 	<!-- Read before WordPress is loaded, so it logs and writes directly and sets the table
 	     prefix; each of those lines carries its own exclusion. -->
 	<file>deploy/wp-config.php</file>
-	<!-- Enabled by later slices: PHPCS fails on a path that does not exist. -->
-	<!-- <file>wp-content/plugins/fixwell-connect</file> -->
+	<file>wp-content/plugins/fixwell-connect</file>
+	<exclude-pattern>*/fixwell-connect/vendor/*</exclude-pattern>
 
 	<arg name="extensions" value="php"/>
 	<arg value="sp"/>
@@ -17,6 +17,12 @@
 	<config name="minimum_wp_version" value="7.1"/>
 
 	<rule ref="WordPress"/>
+	<!-- PSR-4 autoloading needs files named like their class (Signer.php, not
+	     class-signer.php). Only the plugin's autoloaded classes are exempt. -->
+	<rule ref="WordPress.Files.FileName">
+		<exclude-pattern>*/fixwell-connect/src/*</exclude-pattern>
+		<exclude-pattern>*/fixwell-connect/tests/unit/*</exclude-pattern>
+	</rule>
 	<rule ref="WordPress.WP.I18n">
 		<properties>
 			<property name="text_domain" type="array">
