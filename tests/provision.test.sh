@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Asserts the provisioned state of the running stack, then that provisioning is
 # idempotent and repairs drift (versions, address, admin account, menu). Needs `make up && make provision`.
+# A provisioning run is the slow part, so independent damages are repaired by shared runs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Quiet progress keeps Compose's container messages out of the assertion list.
-wpcli() { docker compose --progress quiet run --rm -T wpcli "$@"; }
+# The stack is already up, and --no-deps skips waiting on its health checks at every start.
+wpcli() { docker compose --progress quiet run --rm -T --no-deps wpcli "$@"; }
 wp() { wpcli wp "$@"; }
 provision() { wpcli bash /provision/provision.sh; }
 # The pages whose Elementor template is committed in provision/elementor/templates.
@@ -24,6 +26,21 @@ ok() { printf 'ok   %s\n' "$1"; }
 fail() { printf 'FAIL %s\n' "$1"; failures=$((failures + 1)); }
 check() { # description, expected, actual
     if [[ "$2" == "$3" ]]; then ok "$1"; else fail "$1 (expected '$2', got '$3')"; fi
+}
+# Every provisioning run goes through here, to be counted. Not in a subshell: sets output and status.
+runs=0
+run() { # command
+    runs=$((runs + 1))
+    status=0
+    output="$("$@" 2>&1)" || status=$?
+}
+# One run repairs several damages, and each of them asserts its exit status.
+exits_zero() { # description...
+    local description
+    for description in "$@"; do
+        if ((status == 0)); then ok "$description"; else fail "$description"; fi
+    done
+    ((status == 0)) || printf '%s\n' "$output"
 }
 
 # One container start for every read-only fact, printed as key=value lines.
@@ -274,7 +291,8 @@ modified_before="$(modified)"
 sleep 1
 counts() { printf 'pages=%s posts=%s menu_items=%s/%s users=%s' "$(fact page_count)" "$(fact post_count)" "$(fact menu.primary.items)" "$(fact menu.footer.items)" "$(fact user_count)"; }
 before="$(counts)"
-if output="$(provision 2>&1)"; then ok 'second run exits 0'; else fail 'second run exits 0'; printf '%s\n' "$output"; fi
+run provision
+exits_zero 'second run exits 0'
 facts="$(collect)" || fail 'site facts can be read after the second run'
 # The non-empty guard keeps two failed reads from comparing as equal.
 if [[ -n "$(fact page_count)" ]]; then check 'second run creates nothing' "$before" "$(counts)"; else fail 'second run creates nothing'; fi
@@ -282,105 +300,25 @@ if [[ "$output" == *'elementor: 0 changes'* ]]; then ok 'second run changes noth
 if [[ -n "$(fact elementor.home.modified)" ]]; then check 'second run does not save the pages again' "$modified_before" "$(modified)"; else fail 'second run does not save the pages again'; fi
 check 'second run adds no library template' 4 "$(fact library_count)"
 
+# First shared repair run: the damages that need the network (plugin, theme and core reinstall),
+# and the ones that would clash with the second run: a deleted hash (the page is saved again,
+# while a stale hash asserts the same page is not) and a trashed library template (restored
+# here, then duplicated there). No summary is drifted here, so only the re-apply can save home.
+
 # A page without its hash is applied again.
 home_modified="$(fact elementor.home.modified)"
 home_hash="$(fact elementor.home.hash)"
 if wp post meta delete "$(fact home_id)" _fixwell_template_hash >/dev/null; then ok 'the home template hash is removed'; else fail 'the home template hash is removed'; fi
-sleep 1
-if output="$(provision 2>&1)"; then ok 'run after removing the hash exits 0'; else fail 'run after removing the hash exits 0'; printf '%s\n' "$output"; fi
-facts="$(collect)" || fail 'site facts can be read after the re-apply run'
-check 'the hash is back' "${home_hash:-missing}" "$(fact elementor.home.hash)"
-if [[ -n "$home_modified" && "$(fact elementor.home.modified)" > "$home_modified" ]]; then ok 'the home page was saved again'; else fail 'the home page was saved again'; fi
-check 're-applying adds no library template' 4 "$(fact library_count)"
-
-# An invalid template stops provisioning. The broken copy lives in the container only.
-# shellcheck disable=SC2016 # the container's shell expands these
-if output="$(wpcli bash -c 'set -e; d="$(mktemp -d)"; cp -r /provision/elementor/. "$d"; printf "{ \"content\": [" >"$d/templates/services.json"; FIXWELL_ELEMENTOR_DIR="$d" bash /provision/provision.sh' 2>&1)"; then
-    fail 'an invalid template makes provisioning exit non-zero'
-else
-    ok 'an invalid template makes provisioning exit non-zero'
-fi
-if [[ "$output" == *services.json* ]]; then ok 'the error names the invalid template'; else fail 'the error names the invalid template'; printf '%s\n' "$output"; fi
-
-# A widget Elementor does not know is dropped by save(), which still reports success.
-# shellcheck disable=SC2016 # the container's shell expands these
-if output="$(wpcli bash -c 'set -e; d="$(mktemp -d)"; cp -r /provision/elementor/. "$d"; f="$d/templates/home.json"; sed -i "s/\"widgetType\": \"icon-list\"/\"widgetType\": \"fixwell-unknown\"/" "$f"; echo "broken-hash=$(sha256sum "$f" | cut -d " " -f 1)"; FIXWELL_ELEMENTOR_DIR="$d" bash /provision/provision.sh' 2>&1)"; then
-    fail 'a template with an unknown widget makes provisioning exit non-zero'
-else
-    ok 'a template with an unknown widget makes provisioning exit non-zero'
-fi
-if [[ "$output" == *home.json* && "$output" == *fixwell-unknown* ]]; then ok 'the error names the file and the unknown widget'; else fail 'the error names the file and the unknown widget'; printf '%s\n' "$output"; fi
-broken_hash="$(sed -n 's/^broken-hash=//p' <<<"$output")"
-facts="$(collect)" || fail 'site facts can be read after the unknown-widget run'
-if [[ -n "$broken_hash" && "$(fact elementor.home.hash)" != "$broken_hash" ]]; then ok 'the incomplete page is not recorded as applied'; else fail 'the incomplete page is not recorded as applied'; fi
-if output="$(provision 2>&1)"; then ok 'run from the committed templates afterwards exits 0'; else fail 'run from the committed templates afterwards exits 0'; printf '%s\n' "$output"; fi
-facts="$(collect)" || fail 'site facts can be read after the restoring run'
-check 'the home page carries the committed hash again' "$(file_hash provision/elementor/templates/home.json)" "$(fact elementor.home.hash)"
-if diff <(wp eval-file /provision/elementor/export.php home) provision/elementor/templates/home.json >/dev/null; then ok 'the home page is complete again'; else fail 'the home page is complete again'; fi
-
-# An Elementor page without its template must not be seeded from HTML instead.
-# shellcheck disable=SC2016 # the container's shell expands these
-if output="$(wpcli bash -c 'set -e; d="$(mktemp -d)"; cp -r /provision/elementor/. "$d"; rm "$d/templates/contact.json"; FIXWELL_ELEMENTOR_DIR="$d" bash /provision/provision.sh' 2>&1)"; then
-    fail 'a missing page template makes provisioning exit non-zero'
-else
-    ok 'a missing page template makes provisioning exit non-zero'
-fi
-if [[ "$output" == *contact.json* ]]; then ok 'the error names the missing template'; else fail 'the error names the missing template'; printf '%s\n' "$output"; fi
-
-# The same content under another recorded hash, as after an export of an editor change:
-# only the hash is refreshed.
-facts="$(collect)" || fail 'site facts can be read before the stale-hash run'
-home_modified="$(fact elementor.home.modified)"
-home_hash="$(fact elementor.home.hash)"
-if wp post meta update "$(fact home_id)" _fixwell_template_hash stale >/dev/null; then ok 'the home template hash is stale'; else fail 'the home template hash is stale'; fi
-sleep 1
-if output="$(provision 2>&1)"; then ok 'run with a stale hash exits 0'; else fail 'run with a stale hash exits 0'; printf '%s\n' "$output"; fi
-facts="$(collect)" || fail 'site facts can be read after the stale-hash run'
-check 'the stale hash is refreshed' "${home_hash:-missing}" "$(fact elementor.home.hash)"
-check 'equal content is not saved again' "${home_modified:-missing}" "$(fact elementor.home.modified)"
 
 # One library template per page, whatever happened to it.
 original="$(fact library.about)"
 original_id="${original%%:*}"
 if wp eval "wp_trash_post( $original_id );" >/dev/null; then ok 'the about library template is trashed'; else fail 'the about library template is trashed'; fi
-if output="$(provision 2>&1)"; then ok 'run with a trashed library template exits 0'; else fail 'run with a trashed library template exits 0'; printf '%s\n' "$output"; fi
-facts="$(collect)" || fail 'site facts can be read after the trash run'
-check 'the trashed template is restored and nothing is added' "$original_id:publish" "$(fact library.about)"
-if copy_id="$(wp post create --post_type=elementor_library --post_title=Copy --post_status=publish --porcelain)" && wp post meta add "$copy_id" _fixwell_template_slug about >/dev/null; then ok 'a second about library template is in place'; else fail 'a second about library template is in place'; fi
-# Only templates this script marked are its own: one a person made, even under the same title, stays.
-if hand_made_id="$(wp post create --post_type=elementor_library --post_title='Fixwell – About' --post_status=publish --porcelain)"; then ok 'a hand-made template with the same title is in place'; else fail 'a hand-made template with the same title is in place'; fi
-if output="$(provision 2>&1)"; then ok 'run with a duplicate library template exits 0'; else fail 'run with a duplicate library template exits 0'; printf '%s\n' "$output"; fi
-facts="$(collect)" || fail 'site facts can be read after the duplicate run'
-check 'the duplicate is removed' "$original_id:publish" "$(fact library.about)"
-check 'the hand-made template is left alone' publish "$(wp post get "${hand_made_id:-0}" --field=post_status 2>/dev/null)"
-if wp post delete "${hand_made_id:-0}" --force >/dev/null; then ok 'the hand-made template is cleaned up'; else fail 'the hand-made template is cleaned up'; fi
-
-# A changed summary is put back.
-if wp post update "$(fact advice_id)" --post_excerpt='changed' --user="$(wp user list --role=administrator --field=user_login)" >/dev/null &&
-    wp post update "$(fact home_id)" --post_excerpt='changed' --user="$(wp user list --role=administrator --field=user_login)" >/dev/null; then
-    ok 'summary drift is in place'
-else
-    fail 'summary drift is in place'
-fi
-if output="$(provision 2>&1)"; then ok 'run after summary drift exits 0'; else fail 'run after summary drift exits 0'; printf '%s\n' "$output"; fi
-facts="$(collect)" || fail 'site facts can be read after the summary run'
-check_summaries ' again'
-modified_before="$(modified)"
-sleep 1
-if output="$(provision 2>&1)"; then ok 'run with correct summaries exits 0'; else fail 'run with correct summaries exits 0'; printf '%s\n' "$output"; fi
-facts="$(collect)" || fail 'site facts can be read after the run with correct summaries'
-if [[ -n "$(fact elementor.home.modified)" ]]; then check 'correct summaries do not save the pages again' "$modified_before" "$(modified)"; else fail 'correct summaries do not save the pages again'; fi
 
 # Partial menu: an item from the middle, so that re-adding it also has to restore the order.
 for menu in primary footer; do
     item="$(wp menu item list "$menu" --fields=db_id,title --format=csv | awk -F, '$2 == "Services" { print $1 }')" || item=''
     if [[ -n "$item" ]] && wp menu item delete "$item" >/dev/null; then ok "a $menu menu item is removed"; else fail "a $menu menu item is removed"; fi
-done
-if output="$(provision 2>&1)"; then ok 'run after menu damage exits 0'; else fail 'run after menu damage exits 0'; printf '%s\n' "$output"; fi
-facts="$(collect)" || fail 'site facts can be read after the menu run'
-for menu in primary footer; do
-    check "$menu menu is back to 5 items" 5 "$(fact "menu.$menu.items")"
-    check "$menu menu order is restored" "$menu_order" "$(fact "menu.$menu.titles")"
 done
 
 # Version drift
@@ -392,10 +330,6 @@ else
     fail 'drift is in place'
     printf '%s\n' "$output"
 fi
-if output="$(provision 2>&1)"; then ok 'run after drift exits 0'; else fail 'run after drift exits 0'; printf '%s\n' "$output"; fi
-facts="$(collect)" || fail 'site facts can be read after the drift run'
-check 'drifted plugin is back to the pinned version' "$pinned_version" "$(fact plugin.elementor.version)"
-check 'drifted plugin is still active' active "$(fact plugin.elementor.status)"
 
 # Parent theme drift: the child must stay active while the parent is put back.
 parent_pin="$(awk '$1 == "hello-elementor" { print $2 }' provision/themes.txt)"
@@ -405,40 +339,96 @@ else
     fail 'parent drift is in place'
     printf '%s\n' "$output"
 fi
-if output="$(provision 2>&1)"; then ok 'run after parent drift exits 0'; else fail 'run after parent drift exits 0'; printf '%s\n' "$output"; fi
-facts="$(collect)" || fail 'site facts can be read after the parent drift run'
-check 'drifted parent theme is back to the pinned version' "$parent_pin" "$(fact theme.hello-elementor.version)"
-check 'fixwell is still the active theme' fixwell "$(fact stylesheet)"
 
 # Core drift: provisioning compares the version core reports, so changing that is enough.
+# Last, so that the installs above do not run against a core that reports the wrong version.
 # shellcheck disable=SC2016 # sed must see the dollar signs
 if wpcli sed -i 's/^\$wp_version = .*/$wp_version = '"'7.1.5'"';/' wp-includes/version.php && [[ "$(wp core version)" == 7.1.5 ]]; then
     ok 'core drift is in place'
 else
     fail 'core drift is in place'
 fi
-if output="$(provision 2>&1)"; then ok 'run after core drift exits 0'; else fail 'run after core drift exits 0'; printf '%s\n' "$output"; fi
+
+sleep 1
+run provision
+exits_zero 'run after removing the hash exits 0' 'run with a trashed library template exits 0' \
+    'run after menu damage exits 0' 'run after drift exits 0' 'run after parent drift exits 0' \
+    'run after core drift exits 0'
+facts="$(collect)" || fail 'site facts can be read after the first repair run'
+check 'the hash is back' "${home_hash:-missing}" "$(fact elementor.home.hash)"
+if [[ -n "$home_modified" && "$(fact elementor.home.modified)" > "$home_modified" ]]; then ok 'the home page was saved again'; else fail 'the home page was saved again'; fi
+check 're-applying adds no library template' 4 "$(fact library_count)"
+check 'the trashed template is restored and nothing is added' "$original_id:publish" "$(fact library.about)"
+for menu in primary footer; do
+    check "$menu menu is back to 5 items" 5 "$(fact "menu.$menu.items")"
+    check "$menu menu order is restored" "$menu_order" "$(fact "menu.$menu.titles")"
+done
+check 'drifted plugin is back to the pinned version' "$pinned_version" "$(fact plugin.elementor.version)"
+check 'drifted plugin is still active' active "$(fact plugin.elementor.status)"
+check 'drifted parent theme is back to the pinned version' "$parent_pin" "$(fact theme.hello-elementor.version)"
+check 'fixwell is still the active theme' fixwell "$(fact stylesheet)"
 check 'core is back to the pinned version' "${core_pin:-missing}" "$(wp core version)"
 
-# Site address drift
-want_home="$(wpcli printenv WP_HOME)"
-if wp option update home http://localhost:9999 >/dev/null && wp option update siteurl http://localhost:9999 >/dev/null; then
-    ok 'address drift is in place'
+# An invalid template stops provisioning. The broken copy lives in the container only.
+# shellcheck disable=SC2016 # the container's shell expands these
+run wpcli bash -c 'set -e; d="$(mktemp -d)"; cp -r /provision/elementor/. "$d"; printf "{ \"content\": [" >"$d/templates/services.json"; FIXWELL_ELEMENTOR_DIR="$d" bash /provision/provision.sh'
+if ((status == 0)); then
+    fail 'an invalid template makes provisioning exit non-zero'
 else
-    fail 'address drift is in place'
+    ok 'an invalid template makes provisioning exit non-zero'
 fi
-if output="$(provision 2>&1)"; then ok 'run after address drift exits 0'; else fail 'run after address drift exits 0'; printf '%s\n' "$output"; fi
-check 'home is back to WP_HOME' "$want_home" "$(wp option get home)"
-check 'siteurl is back to WP_HOME' "$want_home" "$(wp option get siteurl)"
+if [[ "$output" == *services.json* ]]; then ok 'the error names the invalid template'; else fail 'the error names the invalid template'; printf '%s\n' "$output"; fi
 
-# Admin password drift
-if wp user update "$admin_login" --user_pass="drifted-$RANDOM$RANDOM" --skip-email >/dev/null && ! admin_password_matches; then
-    ok 'password drift is in place'
+# A widget Elementor does not know is dropped by save(), which still reports success.
+# shellcheck disable=SC2016 # the container's shell expands these
+run wpcli bash -c 'set -e; d="$(mktemp -d)"; cp -r /provision/elementor/. "$d"; f="$d/templates/home.json"; sed -i "s/\"widgetType\": \"icon-list\"/\"widgetType\": \"fixwell-unknown\"/" "$f"; echo "broken-hash=$(sha256sum "$f" | cut -d " " -f 1)"; FIXWELL_ELEMENTOR_DIR="$d" bash /provision/provision.sh'
+if ((status == 0)); then
+    fail 'a template with an unknown widget makes provisioning exit non-zero'
 else
-    fail 'password drift is in place'
+    ok 'a template with an unknown widget makes provisioning exit non-zero'
 fi
-if output="$(provision 2>&1)"; then ok 'run after password drift exits 0'; else fail 'run after password drift exits 0'; printf '%s\n' "$output"; fi
-if admin_password_matches; then ok 'admin password is the one from the environment'; else fail 'admin password is the one from the environment'; fi
+if [[ "$output" == *home.json* && "$output" == *fixwell-unknown* ]]; then ok 'the error names the file and the unknown widget'; else fail 'the error names the file and the unknown widget'; printf '%s\n' "$output"; fi
+broken_hash="$(sed -n 's/^broken-hash=//p' <<<"$output")"
+facts="$(collect)" || fail 'site facts can be read after the unknown-widget run'
+if [[ -n "$broken_hash" && "$(fact elementor.home.hash)" != "$broken_hash" ]]; then ok 'the incomplete page is not recorded as applied'; else fail 'the incomplete page is not recorded as applied'; fi
+run provision
+exits_zero 'run from the committed templates afterwards exits 0'
+facts="$(collect)" || fail 'site facts can be read after the restoring run'
+check 'the home page carries the committed hash again' "$(file_hash provision/elementor/templates/home.json)" "$(fact elementor.home.hash)"
+if diff <(wp eval-file /provision/elementor/export.php home) provision/elementor/templates/home.json >/dev/null; then ok 'the home page is complete again'; else fail 'the home page is complete again'; fi
+
+# An Elementor page without its template must not be seeded from HTML instead.
+# shellcheck disable=SC2016 # the container's shell expands these
+run wpcli bash -c 'set -e; d="$(mktemp -d)"; cp -r /provision/elementor/. "$d"; rm "$d/templates/contact.json"; FIXWELL_ELEMENTOR_DIR="$d" bash /provision/provision.sh'
+if ((status == 0)); then
+    fail 'a missing page template makes provisioning exit non-zero'
+else
+    ok 'a missing page template makes provisioning exit non-zero'
+fi
+if [[ "$output" == *contact.json* ]]; then ok 'the error names the missing template'; else fail 'the error names the missing template'; printf '%s\n' "$output"; fi
+
+# Second shared repair run. None of these repairs may save the home page: its stale hash asserts
+# that post_modified stays, so the summaries drift on two other pages.
+
+# The same content under another recorded hash, as after an export of an editor change:
+# only the hash is refreshed.
+facts="$(collect)" || fail 'site facts can be read before the stale-hash run'
+home_modified="$(fact elementor.home.modified)"
+home_hash="$(fact elementor.home.hash)"
+if wp post meta update "$(fact home_id)" _fixwell_template_hash stale >/dev/null; then ok 'the home template hash is stale'; else fail 'the home template hash is stale'; fi
+
+if copy_id="$(wp post create --post_type=elementor_library --post_title=Copy --post_status=publish --porcelain)" && wp post meta add "$copy_id" _fixwell_template_slug about >/dev/null; then ok 'a second about library template is in place'; else fail 'a second about library template is in place'; fi
+# Only templates this script marked are its own: one a person made, even under the same title, stays.
+if hand_made_id="$(wp post create --post_type=elementor_library --post_title='Fixwell – About' --post_status=publish --porcelain)"; then ok 'a hand-made template with the same title is in place'; else fail 'a hand-made template with the same title is in place'; fi
+
+# A changed summary is put back.
+services_id="$(wp post list --post_type=page --post_name__in=services --post_status=publish --format=ids)"
+if wp post update "$(fact advice_id)" --post_excerpt='changed' --user="$admin_login" >/dev/null &&
+    wp post update "$services_id" --post_excerpt='changed' --user="$admin_login" >/dev/null; then
+    ok 'summary drift is in place'
+else
+    fail 'summary drift is in place'
+fi
 
 # Author drift
 about_id="$(wp post list --post_type=page --post_name__in=about --post_status=publish --format=ids)"
@@ -447,14 +437,41 @@ if wp post update "$about_id" --post_author="$(wp user get "$admin_login" --fiel
 else
     fail 'author drift is in place'
 fi
-if output="$(provision 2>&1)"; then ok 'run after author drift exits 0'; else fail 'run after author drift exits 0'; printf '%s\n' "$output"; fi
-facts="$(collect)" || fail 'site facts can be read after the author run'
+
+# Admin password drift
+if wp user update "$admin_login" --user_pass="drifted-$RANDOM$RANDOM" --skip-email >/dev/null && ! admin_password_matches; then
+    ok 'password drift is in place'
+else
+    fail 'password drift is in place'
+fi
+
+# Site address drift. Last, so that the commands above run against the right address.
+want_home="$(wpcli printenv WP_HOME)"
+if wp option update home http://localhost:9999 >/dev/null && wp option update siteurl http://localhost:9999 >/dev/null; then
+    ok 'address drift is in place'
+else
+    fail 'address drift is in place'
+fi
+
+sleep 1
+run provision
+exits_zero 'run with a stale hash exits 0' 'run with a duplicate library template exits 0' \
+    'run after summary drift exits 0' 'run after author drift exits 0' \
+    'run after password drift exits 0' 'run after address drift exits 0'
+facts="$(collect)" || fail 'site facts can be read after the second repair run'
+check 'the stale hash is refreshed' "${home_hash:-missing}" "$(fact elementor.home.hash)"
+check 'equal content is not saved again' "${home_modified:-missing}" "$(fact elementor.home.modified)"
+check 'the duplicate is removed' "$original_id:publish" "$(fact library.about)"
+check 'the hand-made template is left alone' publish "$(wp post get "${hand_made_id:-0}" --field=post_status 2>/dev/null)"
+if wp post delete "${hand_made_id:-0}" --force >/dev/null; then ok 'the hand-made template is cleaned up'; else fail 'the hand-made template is cleaned up'; fi
+check_summaries ' again'
 check 'seeded page is back to fixwell-team' 0 "$(fact foreign_authored)"
+check 'home is back to WP_HOME' "$want_home" "$(wp option get home)"
+check 'siteurl is back to WP_HOME' "$want_home" "$(wp option get siteurl)"
+if admin_password_matches; then ok 'admin password is the one from the environment'; else fail 'admin password is the one from the environment'; fi
+# Compared after the last run, which is the next one to get past the administrator check.
 modified_before="$(modified)"
 sleep 1
-if output="$(provision 2>&1)" && [[ "$output" == *'elementor: 0 changes'* ]]; then ok 'the run after that changes nothing in Elementor'; else fail 'the run after that changes nothing in Elementor'; printf '%s\n' "$output"; fi
-facts="$(collect)" || fail 'site facts can be read after the second author run'
-if [[ -n "$(fact elementor.about.modified)" ]]; then check 'the run after that does not save the pages again' "$modified_before" "$(modified)"; else fail 'the run after that does not save the pages again'; fi
 
 # An administrator that provisioning did not create
 # Left behind, it would make every later provisioning run fail.
@@ -464,12 +481,21 @@ if wp user create intruder intruder@example.com --role=administrator --porcelain
 else
     fail 'a second administrator is in place'
 fi
-if output="$(provision 2>&1)"; then fail 'run with a second administrator exits non-zero'; else ok 'run with a second administrator exits non-zero'; fi
+run provision
+if ((status == 0)); then fail 'run with a second administrator exits non-zero'; else ok 'run with a second administrator exits non-zero'; fi
 if [[ "$output" == *intruder* ]]; then ok 'the error names the unexpected administrator'; else fail 'the error names the unexpected administrator'; printf '%s\n' "$output"; fi
 if wp user delete intruder --yes >/dev/null; then ok 'the second administrator is removed'; else fail 'the second administrator is removed'; fi
 trap - EXIT
-if output="$(provision 2>&1)"; then ok 'run after removing it exits 0'; else fail 'run after removing it exits 0'; printf '%s\n' "$output"; fi
 
+# The last run, on the repaired site, is also the check that a follow-up changes nothing.
+run provision
+exits_zero 'run after removing it exits 0' 'run with correct summaries exits 0'
+if ((status == 0)) && [[ "$output" == *'elementor: 0 changes'* ]]; then ok 'the run after that changes nothing in Elementor'; else fail 'the run after that changes nothing in Elementor'; printf '%s\n' "$output"; fi
+facts="$(collect)" || fail 'site facts can be read after the last run'
+if [[ -n "$(fact elementor.home.modified)" ]]; then check 'correct summaries do not save the pages again' "$modified_before" "$(modified)"; else fail 'correct summaries do not save the pages again'; fi
+if [[ -n "$(fact elementor.about.modified)" ]]; then check 'the run after that does not save the pages again' "$modified_before" "$(modified)"; else fail 'the run after that does not save the pages again'; fi
+
+printf 'provisioning runs: %d, elapsed: %d s\n' "$runs" "$SECONDS"
 if ((failures > 0)); then
     printf '%d assertion(s) failed\n' "$failures"
     exit 1
