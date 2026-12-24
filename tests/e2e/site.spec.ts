@@ -13,6 +13,10 @@ const views = [
 ];
 
 async function expectNoViolations(page: Page, state: string) {
+  // Colours cross-fade for a moment after a click (the parent theme puts a transition on every
+  // button); a scan in the middle of that reads a contrast no visitor is left with.
+  await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)));
+
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();
