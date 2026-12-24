@@ -22,6 +22,8 @@
 
 .fx-form__field label {
 	font-weight: 600;
+	/* The parent theme sets labels at 1, which crowds one that wraps. */
+	line-height: 1.4;
 }
 
 .fx-form__required {
