@@ -11,7 +11,6 @@ namespace Fixwell\Connect\Tests\Unit;
 
 use Fixwell\Connect\Webhook\Signer;
 use InvalidArgumentException;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -41,8 +40,9 @@ final class SignerTest extends TestCase {
 	 * Empty secret.
 	 *
 	 * @param string $secret Secret that must be refused.
+	 *
+	 * @dataProvider empty_secrets
 	 */
-	#[DataProvider( 'empty_secrets' )]
 	public function test_refuses_an_empty_secret( string $secret ): void {
 		$this->expectException( InvalidArgumentException::class );
 
@@ -65,8 +65,9 @@ final class SignerTest extends TestCase {
 	 * Accepts inside the window, both edges included.
 	 *
 	 * @param int $offset Receiver clock minus the signed timestamp.
+	 *
+	 * @dataProvider fresh_offsets
 	 */
-	#[DataProvider( 'fresh_offsets' )]
 	public function test_accepts_a_correct_signature_up_to_300_seconds_off( int $offset ): void {
 		$this->assertTrue( ( new Signer( self::SECRET ) )->verify( self::SIGNATURE, self::TIME, self::BODY, self::TIME + $offset ) );
 	}
@@ -84,8 +85,9 @@ final class SignerTest extends TestCase {
 	 * Refuses outside the window.
 	 *
 	 * @param int $offset Receiver clock minus the signed timestamp.
+	 *
+	 * @dataProvider stale_offsets
 	 */
-	#[DataProvider( 'stale_offsets' )]
 	public function test_rejects_a_stale_or_future_timestamp( int $offset ): void {
 		$this->assertFalse( ( new Signer( self::SECRET ) )->verify( self::SIGNATURE, self::TIME, self::BODY, self::TIME + $offset ) );
 	}
@@ -134,8 +136,9 @@ final class SignerTest extends TestCase {
 	 * Malformed header.
 	 *
 	 * @param string $header Header value.
+	 *
+	 * @dataProvider malformed_headers
 	 */
-	#[DataProvider( 'malformed_headers' )]
 	public function test_rejects_a_malformed_header( string $header ): void {
 		$this->assertFalse( ( new Signer( self::SECRET ) )->verify( $header, self::TIME, self::BODY, self::TIME ) );
 	}

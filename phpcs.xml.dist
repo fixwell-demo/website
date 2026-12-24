@@ -22,6 +22,32 @@
 	<rule ref="WordPress.Files.FileName">
 		<exclude-pattern>*/fixwell-connect/src/*</exclude-pattern>
 		<exclude-pattern>*/fixwell-connect/tests/unit/*</exclude-pattern>
+		<exclude-pattern>*/fixwell-connect/tests/integration/*Test.php</exclude-pattern>
+		<exclude-pattern>*/fixwell-connect/tests/integration/*TestCase.php</exclude-pattern>
+	</rule>
+	<!-- Tests read the database and fake the request and environment to see what the plugin does,
+	     and read DOM properties that PHP names in camel case. -->
+	<rule ref="WordPress.DB.DirectDatabaseQuery">
+		<exclude-pattern>*/fixwell-connect/tests/integration/*</exclude-pattern>
+	</rule>
+	<rule ref="WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_putenv">
+		<exclude-pattern>*/fixwell-connect/tests/integration/*</exclude-pattern>
+	</rule>
+	<rule ref="WordPress.Security.NonceVerification">
+		<exclude-pattern>*/fixwell-connect/tests/integration/*</exclude-pattern>
+	</rule>
+	<rule ref="WordPress.Security.EscapeOutput.ExceptionNotEscaped">
+		<exclude-pattern>*/fixwell-connect/tests/*</exclude-pattern>
+	</rule>
+	<rule ref="WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase">
+		<exclude-pattern>*/fixwell-connect/tests/integration/*</exclude-pattern>
+	</rule>
+	<!-- Local files and processes, in tests only. -->
+	<rule ref="WordPress.WP.AlternativeFunctions">
+		<exclude-pattern>*/fixwell-connect/tests/*</exclude-pattern>
+	</rule>
+	<rule ref="WordPress.PHP.DiscouragedPHPFunctions.system_calls_exec">
+		<exclude-pattern>*/fixwell-connect/tests/unit/BootstrapTest.php</exclude-pattern>
 	</rule>
 	<rule ref="WordPress.WP.I18n">
 		<properties>

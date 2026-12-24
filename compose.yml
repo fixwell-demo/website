@@ -11,6 +11,7 @@ x-wp-volumes: &wp-volumes
   - wp_data:/var/www/html
   - ./wp-content/mu-plugins:/var/www/html/wp-content/mu-plugins:ro
   - ./wp-content/themes/fixwell:/var/www/html/wp-content/themes/fixwell:ro
+  - ./wp-content/plugins/fixwell-connect:/var/www/html/wp-content/plugins/fixwell-connect:ro
 
 services:
   db:
@@ -70,6 +71,7 @@ services:
       - wp_data:/var/www/html
       - ./wp-content/mu-plugins:/var/www/html/wp-content/mu-plugins:ro
       - ./wp-content/themes/fixwell:/var/www/html/wp-content/themes/fixwell:ro
+      - ./wp-content/plugins/fixwell-connect:/var/www/html/wp-content/plugins/fixwell-connect:ro
       - ./provision:/provision:ro
 
 volumes:

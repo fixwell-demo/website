@@ -13,7 +13,6 @@ use DateTimeImmutable;
 use Fixwell\Connect\Inquiry\Inquiry;
 use Fixwell\Connect\Webhook\EventFactory;
 use InvalidArgumentException;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -88,8 +87,9 @@ final class EventFactoryTest extends TestCase {
 	 * Bad event id.
 	 *
 	 * @param string $event_id Id.
+	 *
+	 * @dataProvider bad_ids
 	 */
-	#[DataProvider( 'bad_ids' )]
 	public function test_refuses_an_event_id_that_is_not_a_uuid( string $event_id ): void {
 		$this->expectException( InvalidArgumentException::class );
 

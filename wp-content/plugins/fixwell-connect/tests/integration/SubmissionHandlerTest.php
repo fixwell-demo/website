@@ -1,0 +1,270 @@
+<?php
+/**
+ * SubmissionHandler tests.
+ *
+ * @package Fixwell\Connect
+ */
+
+declare(strict_types=1);
+
+namespace Fixwell\Connect\Tests\Integration;
+
+use RuntimeException;
+
+/**
+ * What a submission does, step by step.
+ */
+final class SubmissionHandlerTest extends IntegrationTestCase {
+
+	/**
+	 * Assert nothing happened.
+	 */
+	private function assert_nothing_happened(): void {
+		$this->assertSame( array(), $this->stored(), 'nothing stored' );
+		$this->assertSame( array(), $this->requests, 'nothing sent' );
+		$this->assertSame( array(), $this->plugin->run_log()->all(), 'no run' );
+	}
+
+	/**
+	 * Success stores sends and redirects to the page.
+	 */
+	public function test_success_stores_sends_and_redirects_to_the_page(): void {
+		$url = $this->submit( $this->post() );
+
+		$this->assertSame( home_url( '/?page_id=7&fixwell_inquiry=sent' ) . '#fixwell-form', $url );
+		$this->assertCount( 1, $this->stored() );
+		$this->assertCount( 1, $this->requests );
+		$this->assertCount( 1, $this->plugin->run_log()->all() );
+
+		$inquiry = $this->plugin->repository()->find( $this->stored()[0] );
+		$this->assertSame( 'Ines Demarest', $inquiry->name );
+		$this->assertSame( 'The "kitchen" tap drips \\ all night.', $inquiry->message );
+		$this->assertSame( home_url( '/?page_id=7' ), $inquiry->page_url );
+	}
+
+	/**
+	 * The visitor is told sent when the receiver fails.
+	 */
+	public function test_the_visitor_is_told_sent_when_the_receiver_fails(): void {
+		$this->answer = 500;
+
+		$this->assertSame( 'sent', $this->result_of( $this->submit( $this->post() ) ) );
+		$this->assertCount( 1, $this->stored() );
+	}
+
+	/**
+	 * Only post is accepted.
+	 */
+	public function test_only_post_is_accepted(): void {
+		$this->assertSame( 'error', $this->result_of( $this->submit( $this->post(), 'GET' ) ) );
+		$this->assert_nothing_happened();
+	}
+
+	/**
+	 * A bad nonce is an error.
+	 */
+	public function test_a_bad_nonce_is_an_error(): void {
+		foreach ( array( 'nope', '', array( 'x' ) ) as $nonce ) {
+			$this->assertSame( 'error', $this->result_of( $this->submit( $this->post( array( 'fixwell_nonce' => $nonce ) ) ) ) );
+		}
+		$this->assert_nothing_happened();
+	}
+
+	/**
+	 * A filled honeypot looks like success.
+	 */
+	public function test_a_filled_honeypot_looks_like_success(): void {
+		$url = $this->submit( $this->post( array( 'fixwell_website' => 'http://spam.example' ) ) );
+
+		$this->assertSame( 'sent', $this->result_of( $url ) );
+		$this->assert_nothing_happened();
+	}
+
+	/**
+	 * A token too fresh or too old looks like success.
+	 *
+	 * @param int $age Age.
+	 * @dataProvider bad_ages
+	 */
+	public function test_a_token_too_fresh_or_too_old_looks_like_success( int $age ): void {
+		$this->assertSame( 'sent', $this->result_of( $this->submit( $this->post( array(), $age ) ) ) );
+		$this->assert_nothing_happened();
+	}
+
+	/**
+	 * Bad ages.
+	 */
+	public static function bad_ages(): array {
+		return array( array( 0 ), array( 2 ), array( 7201 ), array( -60 ) );
+	}
+
+	/**
+	 * The token limits are inclusive.
+	 *
+	 * @param int $age Age.
+	 * @dataProvider good_ages
+	 */
+	public function test_the_token_limits_are_inclusive( int $age ): void {
+		$this->submit( $this->post( array(), $age ) );
+
+		$this->assertCount( 1, $this->stored() );
+	}
+
+	/**
+	 * Good ages.
+	 */
+	public static function good_ages(): array {
+		return array( array( 3 ), array( 7200 ) );
+	}
+
+	/**
+	 * A forged token looks like success.
+	 */
+	public function test_a_forged_token_looks_like_success(): void {
+		$forged = ( $this->clock->now()->getTimestamp() - 10 ) . '.' . str_repeat( 'a', 64 );
+
+		foreach ( array( $forged, '', 'x', array( 'x' ) ) as $token ) {
+			$this->assertSame( 'sent', $this->result_of( $this->submit( $this->post( array( 'fixwell_rendered' => $token ) ) ) ) );
+		}
+		$this->assert_nothing_happened();
+	}
+
+	/**
+	 * The sixth submission of an hour is refused.
+	 */
+	public function test_the_sixth_submission_of_an_hour_is_refused(): void {
+		for ( $i = 0; $i < 5; $i++ ) {
+			$this->assertSame( 'sent', $this->result_of( $this->submit( $this->post() ) ) );
+		}
+
+		$this->assertSame( 'client_limit', $this->result_of( $this->submit( $this->post() ) ) );
+		$this->assertCount( 5, $this->stored() );
+		$this->assertCount( 5, $this->requests );
+		$this->assertSame( 'sent', $this->result_of( $this->submit( $this->post(), 'POST', '192.0.2.11' ) ) );
+	}
+
+	/**
+	 * The site limit refuses everyone.
+	 */
+	public function test_the_site_limit_refuses_everyone(): void {
+		add_filter( 'fixwell_connect_limit_per_site', static fn(): int => 1 );
+		$this->submit( $this->post() );
+
+		$this->assertSame( 'site_limit', $this->result_of( $this->submit( $this->post(), 'POST', '192.0.2.11' ) ) );
+		$this->assertCount( 1, $this->stored() );
+	}
+
+	/**
+	 * Invalid input comes back with values and errors and counts nothing.
+	 */
+	public function test_invalid_input_comes_back_with_values_and_errors_and_counts_nothing(): void {
+		add_filter( 'fixwell_connect_limit_per_client', static fn(): int => 1 );
+		$url = $this->submit(
+			$this->post(
+				array(
+					'email'   => 'not-an-address',
+					'service' => '',
+					'name'    => array( 'x' ),
+				)
+			)
+		);
+
+		$this->assertSame( 'invalid', $this->result_of( $url ) );
+		$this->assert_nothing_happened();
+		$this->assertStringNotContainsString( 'not-an-address', $url );
+
+		parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $query );
+		$feedback = $this->plugin->contact_form()->recall( $query['fixwell_form'] );
+		$this->assertSame( 'not-an-address', $feedback['values']['email'] );
+		$this->assertSame( 'The "kitchen" tap drips \\ all night.', $feedback['values']['message'] );
+		$this->assertSame(
+			array(
+				'name'    => 'invalid',
+				'email'   => 'invalid_email',
+				'service' => 'required',
+			),
+			$feedback['errors']
+		);
+		// An invalid attempt does not use up the limit.
+		$this->assertSame( 'sent', $this->result_of( $this->submit( $this->post() ) ) );
+	}
+
+	/**
+	 * Never redirects off the site nor stores a foreign page.
+	 *
+	 * @param mixed $page_url Page url.
+	 * @dataProvider foreign_addresses
+	 */
+	public function test_never_redirects_off_the_site_nor_stores_a_foreign_page( $page_url ): void {
+		$url = $this->submit( $this->post( array( 'page_url' => $page_url ) ) );
+
+		$this->assertSame( home_url( '/?fixwell_inquiry=sent' ) . '#fixwell-form', $url );
+		$this->assertNull( $this->plugin->repository()->find( $this->stored()[0] )->page_url );
+	}
+
+	/**
+	 * Foreign addresses.
+	 */
+	public static function foreign_addresses(): array {
+		return array(
+			array( 'https://evil.example/contact/' ),
+			array( '//evil.example/' ),
+			array( 'http://example.org.evil.example/' ),
+			array( 'http://example.org@evil.example/' ),
+			array( 'http://example.org:8444/' ),
+			array( 'javascript:alert(1)' ),
+			array( "http://example.org/\r\nLocation: https://evil.example" ),
+			array( array( 'x' ) ),
+			array( '' ),
+		);
+	}
+
+	/**
+	 * The contact page is the fallback.
+	 */
+	public function test_the_contact_page_is_the_fallback(): void {
+		$contact = self::factory()->post->create(
+			array(
+				'post_type' => 'page',
+				'post_name' => 'contact',
+			)
+		);
+
+		$url = $this->submit( $this->post( array( 'page_url' => 'https://evil.example/' ) ) );
+
+		$this->assertStringStartsWith( get_permalink( $contact ), $url );
+	}
+
+	/**
+	 * Only the path of the page is kept on redirect.
+	 */
+	public function test_only_the_path_of_the_page_is_kept_on_redirect(): void {
+		$url = $this->submit( $this->post( array( 'page_url' => home_url( '/contact/?next=//evil.example&fixwell_inquiry=x#y' ) ) ) );
+
+		$this->assertSame( home_url( '/contact/?fixwell_inquiry=sent' ) . '#fixwell-form', $url );
+	}
+
+	/**
+	 * The admin post hooks redirect the browser.
+	 */
+	public function test_the_admin_post_hooks_redirect_the_browser(): void {
+		add_filter(
+			'wp_redirect',
+			static function ( $location ): void {
+				throw new RuntimeException( $location ); // phpcs:ignore
+			}
+		);
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+
+		foreach ( array( 'admin_post_nopriv_fixwell_inquiry', 'admin_post_fixwell_inquiry' ) as $hook ) {
+			$this->assertNotFalse( has_action( $hook ) );
+		}
+		$_POST = array();
+		try {
+			do_action( 'admin_post_nopriv_fixwell_inquiry' );
+			$this->fail( 'No redirect.' );
+		} catch ( RuntimeException $redirect ) {
+			$this->assertSame( 'error', $this->result_of( $redirect->getMessage() ) );
+		}
+	}
+}

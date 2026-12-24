@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help env deps up provision down reset wp export-templates lint test test-php image test-image
+.PHONY: help env deps up provision down reset wp export-templates lint test test-php test-php-integration image test-image
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-17s %s\n", $$1, $$2}'
@@ -62,16 +62,35 @@ lint: env vendor/.installed ## Check the PHP, the shell scripts and the Compose 
 		koalaman/shellcheck:v0.12.0 bin/*.sh provision/*.sh tests/*.sh deploy/*.sh
 	docker compose config -q
 
-test-php: $(PLUGIN_DIR)/vendor/.installed ## Run the plugin's PHP tests
-	cd $(PLUGIN_DIR) && vendor/bin/phpunit
+test-php: $(PLUGIN_DIR)/vendor/.installed ## Run the plugin's PHP tests (needs the stack: make up)
+	cd $(PLUGIN_DIR) && vendor/bin/phpunit --testsuite unit
+	$(MAKE) test-php-integration
+
+# The WordPress test library empties the tables it uses, so it gets a database of its own (the name
+# is also in tests/integration/wp-tests-config.php). It is created when missing and then kept, next
+# to the site's database in the db volume. The root password is only read inside the db container.
+TEST_DB := wordpress_test
+
+test-php-integration: $(PLUGIN_DIR)/vendor/.installed
+	@running="$$(docker compose ps --status running --services)"; \
+	for service in db wordpress; do \
+		echo "$$running" | grep -qx "$$service" || { echo "The stack is not running: run 'make up' first." >&2; exit 1; }; \
+	done
+	@set -eu; \
+	user="$$(docker compose exec -T db sh -c 'printf %s "$$MARIADB_USER"')"; \
+	echo "CREATE DATABASE IF NOT EXISTS $(TEST_DB); GRANT ALL PRIVILEGES ON $(TEST_DB).* TO '$$user'@'%';" \
+		| docker compose exec -T db sh -c 'MYSQL_PWD="$$MARIADB_ROOT_PASSWORD" exec mariadb -uroot'; \
+	FIXWELL_RUNS_SCHEMA="$$(cat contracts/runs.schema.json)"; export FIXWELL_RUNS_SCHEMA; \
+	docker compose run --rm -T --no-deps -e FIXWELL_RUNS_SCHEMA -w /var/www/html/$(PLUGIN_DIR) wpcli \
+		php vendor/bin/phpunit --testsuite integration --bootstrap tests/integration/bootstrap.php
 
 test: deps ## Run all checks
 	$(MAKE) lint
 	tests/make-env.test.sh
 	node --test tests/showcase.test.mjs
-	$(MAKE) test-php
 	node --test tests/contracts.test.mjs
 	$(MAKE) up
+	$(MAKE) test-php
 	$(MAKE) provision
 	tests/provision.test.sh
 	WP_HOME="$$(sed -n 's/^WP_HOME=//p' .env)" npx playwright test

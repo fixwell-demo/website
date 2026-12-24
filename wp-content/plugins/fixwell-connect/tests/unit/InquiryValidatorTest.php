@@ -13,7 +13,6 @@ use DateTimeImmutable;
 use Fixwell\Connect\Inquiry\InquiryValidator;
 use Fixwell\Connect\Inquiry\ValidationResult;
 use LogicException;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -127,8 +126,9 @@ final class InquiryValidatorTest extends TestCase {
 	 * Arrays and other types.
 	 *
 	 * @param string $field Field.
+	 *
+	 * @dataProvider all_fields
 	 */
-	#[DataProvider( 'all_fields' )]
 	public function test_a_non_string_value_is_an_error( string $field ): void {
 		foreach ( array( array( 'yes' ), 7, true, new \stdClass() ) as $value ) {
 			$result = self::validate( array_merge( self::raw(), array( $field => $value ) ) );
@@ -155,8 +155,9 @@ final class InquiryValidatorTest extends TestCase {
 	 * Broken encoding.
 	 *
 	 * @param string $field Field.
+	 *
+	 * @dataProvider all_fields
 	 */
-	#[DataProvider( 'all_fields' )]
 	public function test_invalid_utf8_is_an_error( string $field ): void {
 		$result = self::validate( array_merge( self::raw(), array( $field => "a\xC3\x28" ) ) );
 
@@ -168,8 +169,9 @@ final class InquiryValidatorTest extends TestCase {
 	 *
 	 * @param string $field Field.
 	 * @param int    $limit Characters.
+	 *
+	 * @dataProvider length_limits
 	 */
-	#[DataProvider( 'length_limits' )]
 	public function test_length_limit_counts_characters_and_never_cuts( string $field, int $limit ): void {
 		$at_limit = str_repeat( 'é', $limit );
 
@@ -264,8 +266,9 @@ final class InquiryValidatorTest extends TestCase {
 	 * Control and invisible characters.
 	 *
 	 * @param string $field Field.
+	 *
+	 * @dataProvider text_fields
 	 */
-	#[DataProvider( 'text_fields' )]
 	public function test_strips_control_and_direction_characters( string $field ): void {
 		$result = self::validate( array_merge( self::raw(), array( $field => "ab\x00\x07\x1B\x7F\u{202E}\u{200B}\u{FEFF}cd" ) ) );
 
@@ -285,8 +288,9 @@ final class InquiryValidatorTest extends TestCase {
 	 * Markup is removed from free text.
 	 *
 	 * @param string $field Field.
+	 *
+	 * @dataProvider text_fields
 	 */
-	#[DataProvider( 'text_fields' )]
 	public function test_removes_markup_and_script_from_free_text( string $field ): void {
 		$inputs = array(
 			'<b>ok</b>'                       => 'ok',
@@ -342,8 +346,9 @@ final class InquiryValidatorTest extends TestCase {
 	 * E-mail syntax.
 	 *
 	 * @param string $email Address.
+	 *
+	 * @dataProvider bad_emails
 	 */
-	#[DataProvider( 'bad_emails' )]
 	public function test_refuses_an_invalid_email( string $email ): void {
 		$result = self::validate( array_merge( self::raw(), array( 'email' => $email ) ) );
 
@@ -399,8 +404,9 @@ final class InquiryValidatorTest extends TestCase {
 	 *
 	 * @param string $today Today.
 	 * @param string $date  Preferred date.
+	 *
+	 * @dataProvider good_dates
 	 */
-	#[DataProvider( 'good_dates' )]
 	public function test_accepts_a_real_date_from_today_to_a_year_ahead( string $today, string $date ): void {
 		$result = self::validate( array_merge( self::raw(), array( 'preferred_date' => $date ) ), $today );
 
@@ -426,8 +432,9 @@ final class InquiryValidatorTest extends TestCase {
 	 *
 	 * @param string $date  Preferred date.
 	 * @param string $error Code.
+	 *
+	 * @dataProvider bad_dates
 	 */
-	#[DataProvider( 'bad_dates' )]
 	public function test_refuses_a_date_that_is_unreal_past_or_too_far( string $date, string $error ): void {
 		$result = self::validate( array_merge( self::raw(), array( 'preferred_date' => $date ) ) );
 
