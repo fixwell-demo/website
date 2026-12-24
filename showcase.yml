@@ -1,0 +1,59 @@
+# Read by the hub: one entry per feature this project demonstrates.
+project: website
+entries:
+  - skill: wordpress-site-build
+    title: A complete WordPress site, reproducible from code
+    status: planned
+    url:
+    try:
+    source:
+    tests:
+    runs:
+  - skill: elementor-pages
+    title: Elementor pages from templates, and a custom Elementor widget
+    status: planned
+    url:
+    try:
+    source:
+    tests:
+    runs:
+  - skill: wordpress-custom-theme
+    title: Custom theme: child of Hello Elementor with template parts
+    status: planned
+    url:
+    try:
+    source:
+    tests:
+    runs:
+  - skill: wordpress-custom-plugin
+    title: Custom plugin: settings, REST routes, WP-CLI command, tests
+    status: planned
+    url:
+    try:
+    source:
+    tests:
+    runs:
+  - skill: woocommerce-shop
+    title: WooCommerce shop with fictional products and test payments
+    status: planned
+    url:
+    try:
+    source:
+    tests:
+    runs:
+  - skill: wordpress-external-integration
+    title: Forms and orders sent to other systems by signed webhook and REST
+    status: planned
+    url:
+    try:
+    source:
+    tests:
+    runs:
+  - skill: wordpress-hardening
+    title: Security hardening and maintenance checklist, applied by script
+    status: planned
+    url:
+    try:
+    source:
+    tests:
+    runs:

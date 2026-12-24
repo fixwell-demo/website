@@ -1,0 +1,35 @@
+# Local notes: never public
+*.local.md
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+secrets/
+
+# OS and editors
+.DS_Store
+.idea/
+.vscode/
+
+# WordPress
+/wp/
+wp-content/uploads/
+wp-content/upgrade/
+wp-content/cache/
+wp-content/plugins/*
+!wp-content/plugins/fixwell-connect/
+wp-content/themes/*
+!wp-content/themes/fixwell/
+wp-config.php
+*.sql
+*.sql.gz
+
+# PHP / Node
+vendor/
+node_modules/
+playwright-report/
+test-results/
