@@ -26,6 +26,8 @@ case "${1:-}" in
     apache2-foreground)
         require_environment
         FIXWELL_IMMUTABLE=1 bash /opt/fixwell/provision/provision.sh
+        # Only provisioning needs them: PHP serving requests must not hold them.
+        unset WP_ADMIN_USER WP_ADMIN_PASSWORD WP_ADMIN_EMAIL
         ;;
     # Checked before the reset drops anything.
     */reset.sh) require_environment ;;

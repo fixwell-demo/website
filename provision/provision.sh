@@ -47,6 +47,20 @@ until [[ -f /var/www/html/wp-config.php ]] && db_error="$(wp db check 2>&1)"; do
     sleep 3
 done
 
+# A start stopped inside the install leaves tables without an installed site, or a site without an
+# administrator, and no later run could complete either. Nothing in such a database is worth keeping.
+if [[ "$immutable" == 1 && -n "$(wp db query 'SHOW TABLES' --skip-column-names)" ]]; then
+    state=0
+    wp core is-installed || state=$?
+    administrators=''
+    ((state != 0)) || administrators="$(wp user list --role=administrator --field=user_login)"
+    if ((state <= 1)) && [[ -z "$administrators" ]]; then
+        log 'incomplete installation: starting it again'
+        # Not `db clean`: that loads WordPress, which cannot start on a half-installed database.
+        wp db reset --yes >/dev/null
+    fi
+fi
+
 log 'core install'
 if ! wp core is-installed; then
     wp core install --title='Fixwell Home Services' --admin_user="$WP_ADMIN_USER" \
@@ -58,7 +72,9 @@ log 'administrator'
 administrators="$(wp user list --role=administrator --field=user_login)"
 if [[ "$administrators" != "$WP_ADMIN_USER" ]]; then
     unexpected="$(grep -vxF -- "$WP_ADMIN_USER" <<<"$administrators" | paste -sd ' ' -)" || true
-    die "'$WP_ADMIN_USER' must be the only administrator (unexpected: ${unexpected:-none}); run 'make reset'"
+    remedy="run 'make reset'"
+    [[ "$immutable" != 1 ]] || remedy="run 'docker compose run --rm -T reset' on the server"
+    die "'$WP_ADMIN_USER' must be the only administrator (unexpected: ${unexpected:-none}); $remedy"
 fi
 # The author archive answers by user ID, and by default it is named after the login.
 wp user update "$WP_ADMIN_USER" --user_pass="$WP_ADMIN_PASSWORD" --user_email="$WP_ADMIN_EMAIL" \
