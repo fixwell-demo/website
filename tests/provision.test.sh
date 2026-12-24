@@ -379,7 +379,12 @@ else
 fi
 if [[ "$output" == *services.json* ]]; then ok 'the error names the invalid template'; else fail 'the error names the invalid template'; printf '%s\n' "$output"; fi
 
-# A widget Elementor does not know is dropped by save(), which still reports success.
+# A widget Elementor does not know would be dropped by save(), so it is rejected before any write.
+facts="$(collect)" || fail 'site facts can be read before the unknown-widget run'
+home_modified="$(fact elementor.home.modified)"
+home_hash="$(fact elementor.home.hash)"
+# post_modified has a resolution of one second.
+sleep 1
 # shellcheck disable=SC2016 # the container's shell expands these
 run wpcli bash -c 'set -e; d="$(mktemp -d)"; cp -r /provision/elementor/. "$d"; f="$d/templates/home.json"; sed -i "s/\"widgetType\": \"icon-list\"/\"widgetType\": \"fixwell-unknown\"/" "$f"; echo "broken-hash=$(sha256sum "$f" | cut -d " " -f 1)"; FIXWELL_ELEMENTOR_DIR="$d" bash /provision/provision.sh'
 if ((status == 0)); then
@@ -391,6 +396,9 @@ if [[ "$output" == *home.json* && "$output" == *fixwell-unknown* ]]; then ok 'th
 broken_hash="$(sed -n 's/^broken-hash=//p' <<<"$output")"
 facts="$(collect)" || fail 'site facts can be read after the unknown-widget run'
 if [[ -n "$broken_hash" && "$(fact elementor.home.hash)" != "$broken_hash" ]]; then ok 'the incomplete page is not recorded as applied'; else fail 'the incomplete page is not recorded as applied'; fi
+check 'the home page keeps its recorded hash' "${home_hash:-missing}" "$(fact elementor.home.hash)"
+check 'the home page is not written' "${home_modified:-missing}" "$(fact elementor.home.modified)"
+if diff <(wp eval-file /provision/elementor/export.php home) provision/elementor/templates/home.json >/dev/null; then ok 'the home page is untouched'; else fail 'the home page is untouched'; fi
 run provision
 exits_zero 'run from the committed templates afterwards exits 0'
 facts="$(collect)" || fail 'site facts can be read after the restoring run'

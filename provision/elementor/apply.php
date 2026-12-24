@@ -54,6 +54,32 @@ function fixwell_canonical( $value ) {
 }
 
 /**
+ * Stops at the first element that Elementor would drop when saving: an unknown element type, or a
+ * widget that is not registered or is only the placeholder that advertises a Pro widget.
+ *
+ * @param array  $elements Elements of a template.
+ * @param string $file     Template file, for the message.
+ */
+function fixwell_check_elements( array $elements, $file ) {
+	foreach ( $elements as $element ) {
+		$type = is_array( $element ) ? ( $element['elType'] ?? '' ) : '';
+		if ( 'widget' === $type ) {
+			$name   = $element['widgetType'] ?? '';
+			$widget = $name ? Plugin::$instance->widgets_manager->get_widget_types( $name ) : null;
+			if ( ! $widget ) {
+				WP_CLI::error( "$file uses the widget type '$name', which is not registered" );
+			}
+			if ( $widget instanceof \Elementor\Modules\Promotions\Widgets\Pro_Widget_Promotion ) {
+				WP_CLI::error( "$file uses the widget type '$name', which needs Elementor Pro" );
+			}
+		} elseif ( ! $type || ! Plugin::$instance->elements_manager->get_element_types( $type ) ) {
+			WP_CLI::error( "$file uses the element type '$type', which is not registered" );
+		}
+		fixwell_check_elements( (array) ( $element['elements'] ?? array() ), $file );
+	}
+}
+
+/**
  * The first difference between a template's elements and the stored ones. Elementor adds or
  * drops isInner by element kind, so only type, settings, children and optionally ids count.
  *
@@ -143,8 +169,59 @@ function fixwell_apply_kit( array $wanted ) {
 }
 
 /**
- * Saves a template into its page. save() reports success even when it drops an unknown widget
- * or filters markup, so what was stored is read back before the hash is recorded.
+ * What saving a template changes in a page: the post's own columns and Elementor's meta.
+ *
+ * @param int $id Page id.
+ * @return array{post: array, meta: array}
+ */
+function fixwell_snapshot_page( $id ) {
+	$post = get_post( $id, ARRAY_A );
+	$meta = array();
+	foreach ( array( '_elementor_data', '_elementor_page_settings', '_elementor_edit_mode', '_elementor_template_type', '_elementor_version', '_wp_page_template' ) as $key ) {
+		// Null marks a key that did not exist.
+		$meta[ $key ] = metadata_exists( 'post', $id, $key ) ? get_post_meta( $id, $key, true ) : null;
+	}
+	$columns = array( 'post_title', 'post_content', 'post_excerpt', 'post_status', 'post_modified', 'post_modified_gmt' );
+
+	return array(
+		'post' => array_intersect_key( $post, array_flip( $columns ) ),
+		'meta' => $meta,
+	);
+}
+
+/**
+ * Puts a page back to a snapshot and drops what Elementor derived from the discarded content.
+ *
+ * @param int   $id       Page id.
+ * @param array $snapshot From fixwell_snapshot_page().
+ */
+function fixwell_restore_page( $id, array $snapshot ) {
+	global $wpdb;
+
+	foreach ( $snapshot['meta'] as $key => $value ) {
+		if ( null === $value ) {
+			delete_post_meta( $id, $key );
+		} else {
+			// update_post_meta() unslashes what it is given.
+			update_post_meta( $id, $key, wp_slash( $value ) );
+		}
+	}
+	// Not wp_update_post(), which would set post_modified to now and filter the content.
+	if ( false === $wpdb->update( $wpdb->posts, $snapshot['post'], array( 'ID' => $id ) ) ) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- The cache is cleared below.
+		WP_CLI::warning( "the page $id could not be restored completely" );
+	}
+	clean_post_cache( $id );
+	delete_post_meta( $id, '_elementor_element_cache' );
+	Plugin::$instance->files_manager->clear_cache();
+}
+
+/**
+ * Saves a template into its page. save() reports success even when it drops settings or filters
+ * markup, so what was stored is read back before the hash is recorded. A page that reads back
+ * differently is restored to what it held before.
+ *
+ * A page whose recorded hash is that of its template file is not looked at, so that a change made
+ * in the editor survives until it is exported.
  *
  * @param array $template Decoded template with 'slug', 'file', 'hash' and 'page'.
  * @return string 'saved', 'recorded' when only the hash changed, or empty.
@@ -171,6 +248,7 @@ function fixwell_apply_page( array $template ) {
 	}
 	// So that a failed save is repeated by the next run.
 	delete_post_meta( $id, FIXWELL_HASH_META );
+	$snapshot = fixwell_snapshot_page( $id );
 	update_post_meta( $id, '_wp_page_template', 'elementor_header_footer' );
 	$document->set_is_built_with_elementor( true );
 	$saved = $document->save(
@@ -180,10 +258,12 @@ function fixwell_apply_page( array $template ) {
 		)
 	);
 	if ( true !== $saved ) {
+		fixwell_restore_page( $id, $snapshot );
 		WP_CLI::error( "saving the page '{$template['slug']}' failed; run as an administrator (--user)" );
 	}
 	$difference = fixwell_difference( $template['content'], $document->get_elements_data(), true );
 	if ( $difference ) {
+		fixwell_restore_page( $id, $snapshot );
 		WP_CLI::error( "{$template['file']} was not stored completely in the page: $difference" );
 	}
 	update_post_meta( $id, FIXWELL_HASH_META, $template['hash'] );
@@ -292,7 +372,15 @@ function fixwell_apply_library( array $template ) {
 }
 
 /**
- * Validates every file before changing anything, then applies them.
+ * Applies the options, the kit, then each page and its library template.
+ *
+ * Before anything changes, every file must be readable JSON of the expected shape, every template
+ * must have a page, and every element must be of a registered type (no Pro placeholders). A save
+ * that then reads back differently stops the run: that page is restored and its hash is not
+ * recorded, so the next run tries again; what the run had already applied stays.
+ *
+ * A template is applied to its page only when the file changed since it was last applied. A page
+ * edited in the Elementor editor is left as it is until it is exported or the site is reset.
  */
 function fixwell_apply_elementor() {
 	if ( ! class_exists( Plugin::class ) ) {
@@ -313,6 +401,7 @@ function fixwell_apply_elementor() {
 		if ( ! $page ) {
 			WP_CLI::error( "there is no page with the slug '$slug' for $file" );
 		}
+		fixwell_check_elements( $data['content'], $file );
 		$templates[] = array(
 			'slug'     => $slug,
 			'file'     => $file,
