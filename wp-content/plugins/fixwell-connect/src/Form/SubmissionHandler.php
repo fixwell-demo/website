@@ -22,7 +22,7 @@ use RuntimeException;
  */
 final class SubmissionHandler {
 
-	/** A person needs at least this long to fill the form; older forms are not accepted either. */
+	/** A person needs at least this long to fill the form; an older form has expired. */
 	private const MIN_AGE = 3;
 	private const MAX_AGE = 7200;
 
@@ -64,8 +64,12 @@ final class SubmissionHandler {
 
 		// A bot is told the same as a person who succeeded, and nothing happens.
 		$age = $this->form->token_age( $this->field( $post, ContactForm::TOKEN_FIELD ) );
-		if ( '' !== ( $post[ ContactForm::HONEYPOT_FIELD ] ?? '' ) || null === $age || $age < self::MIN_AGE || $age > self::MAX_AGE ) {
+		if ( '' !== ( $post[ ContactForm::HONEYPOT_FIELD ] ?? '' ) || null === $age || $age < self::MIN_AGE ) {
 			return $this->back( $back, 'sent' );
+		}
+		// A person with an old tab must learn that nothing was sent.
+		if ( $age > self::MAX_AGE ) {
+			return $this->back( $back, 'error' );
 		}
 
 		$client  = RateLimiter::client_key( $remote_address, wp_salt( 'nonce' ) );

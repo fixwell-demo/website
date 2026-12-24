@@ -257,13 +257,13 @@ final class Plugin {
 	 * Submissions one visitor may make in an hour.
 	 */
 	private function limit_per_client(): int {
-		return (int) apply_filters( 'fixwell_connect_limit_per_client', RateLimiter::PER_CLIENT_PER_HOUR );
+		return (int) apply_filters( 'fixwell_connect_limit_per_client', $this->config->limit_per_client() ?? RateLimiter::PER_CLIENT_PER_HOUR );
 	}
 
 	/**
 	 * Submissions the site accepts in a day.
 	 */
 	private function limit_per_site(): int {
-		return (int) apply_filters( 'fixwell_connect_limit_per_site', RateLimiter::PER_SITE_PER_DAY );
+		return (int) apply_filters( 'fixwell_connect_limit_per_site', $this->config->limit_per_site() ?? RateLimiter::PER_SITE_PER_DAY );
 	}
 }

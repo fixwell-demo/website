@@ -81,12 +81,12 @@ final class SubmissionHandlerTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * A token too fresh or too old looks like success.
+	 * A token too fresh looks like success.
 	 *
 	 * @param int $age Age.
 	 * @dataProvider bad_ages
 	 */
-	public function test_a_token_too_fresh_or_too_old_looks_like_success( int $age ): void {
+	public function test_a_token_too_fresh_looks_like_success( int $age ): void {
 		$this->assertSame( 'sent', $this->result_of( $this->submit( $this->post( array(), $age ) ) ) );
 		$this->assert_nothing_happened();
 	}
@@ -95,7 +95,39 @@ final class SubmissionHandlerTest extends IntegrationTestCase {
 	 * Bad ages.
 	 */
 	public static function bad_ages(): array {
-		return array( array( 0 ), array( 2 ), array( 7201 ), array( -60 ) );
+		return array( array( 0 ), array( 2 ), array( -60 ) );
+	}
+
+	/**
+	 * A real visitor with an old tab is asked to send again.
+	 */
+	public function test_an_expired_form_is_an_error_and_nothing_happens(): void {
+		$this->assertSame( 'error', $this->result_of( $this->submit( $this->post( array(), 7201 ) ) ) );
+		$this->assert_nothing_happened();
+	}
+
+	/**
+	 * A bot that fills the trap learns nothing, however old its form is.
+	 */
+	public function test_a_filled_honeypot_wins_over_an_expired_form(): void {
+		$url = $this->submit( $this->post( array( 'fixwell_website' => 'x' ), 7201 ) );
+
+		$this->assertSame( 'sent', $this->result_of( $url ) );
+		$this->assert_nothing_happened();
+	}
+
+	/**
+	 * The environment raises the limit of a client.
+	 */
+	public function test_the_environment_sets_the_limits(): void {
+		putenv( 'FIXWELL_LIMIT_PER_CLIENT_PER_HOUR=6' );
+		for ( $i = 0; $i < 6; $i++ ) {
+			$this->assertSame( 'sent', $this->result_of( $this->submit( $this->post() ) ) );
+		}
+		$this->assertSame( 'client_limit', $this->result_of( $this->submit( $this->post() ) ) );
+
+		putenv( 'FIXWELL_LIMIT_PER_SITE_PER_DAY=6' );
+		$this->assertSame( 'site_limit', $this->result_of( $this->submit( $this->post(), 'POST', '192.0.2.11' ) ) );
 	}
 
 	/**

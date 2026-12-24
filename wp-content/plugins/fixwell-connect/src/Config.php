@@ -17,6 +17,22 @@ use Fixwell\Connect\Webhook\Signer;
  */
 final class Config {
 
+	private const MAX_LIMIT = 100000;
+
+	/**
+	 * Submissions one visitor may make in an hour, when the environment says so. For tests.
+	 */
+	public function limit_per_client(): ?int {
+		return $this->limit( 'FIXWELL_LIMIT_PER_CLIENT_PER_HOUR' );
+	}
+
+	/**
+	 * Submissions the site accepts in a day, when the environment says so. For tests.
+	 */
+	public function limit_per_site(): ?int {
+		return $this->limit( 'FIXWELL_LIMIT_PER_SITE_PER_DAY' );
+	}
+
 	/**
 	 * Receiver address, or null when there is none that is http or https.
 	 */
@@ -40,5 +56,16 @@ final class Config {
 		$secret = (string) getenv( 'FIXWELL_WEBHOOK_SECRET' );
 
 		return '' === trim( $secret ) ? null : new Signer( $secret );
+	}
+
+	/**
+	 * A whole number from 1 to 100000, written plainly; anything else is ignored.
+	 *
+	 * @param string $name Variable.
+	 */
+	private function limit( string $name ): ?int {
+		$value = (string) getenv( $name );
+
+		return 1 === preg_match( '/^[1-9][0-9]{0,5}$/D', $value ) && (int) $value <= self::MAX_LIMIT ? (int) $value : null;
 	}
 }

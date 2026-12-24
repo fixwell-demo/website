@@ -141,6 +141,18 @@ final class AdminTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * The page shows the limits in force.
+	 */
+	public function test_the_page_shows_limits_set_by_the_environment(): void {
+		require_once ABSPATH . 'wp-admin/includes/template.php';
+		putenv( 'FIXWELL_LIMIT_PER_CLIENT_PER_HOUR=10000' );
+		putenv( 'FIXWELL_LIMIT_PER_SITE_PER_DAY=nonsense' );
+		$this->become( 'administrator' );
+
+		$this->assertStringContainsString( '10000 per visitor and hour, 200 per day', $this->page() );
+	}
+
+	/**
 	 * The page says when nothing is configured.
 	 */
 	public function test_the_page_says_when_nothing_is_configured(): void {
