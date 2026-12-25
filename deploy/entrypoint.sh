@@ -44,20 +44,28 @@ seed_demo_when_healthy() {
     fi
 }
 
+# One scheduled task. The time limit keeps a hung one from stopping every later round.
+run_task() { # wp arguments
+    local output status=0
+    output="$(timeout 300 wp --url="$WP_HOME" --path=/var/www/html "$@" 2>&1)" || status=$?
+    ((status)) || return 0
+    # 124 is timeout's own status.
+    if ((status == 124)); then output='timed out after 300 s'; fi
+    echo "entrypoint: scheduled tasks failed: wp $1 $2 (status $status): ${output##*$'\n'}" >&2
+}
+
 # WordPress's own scheduler is off (wp-config.php): it asks for the site at its public address,
-# which the container cannot rely on. This runs what is due, such as the retry of a delivery,
-# for as long as the container does.
+# which the container cannot rely on. This makes the delivery attempts that are due and runs
+# WordPress's scheduled events, for as long as the container does.
 run_scheduled_tasks() {
-    local output
     until /opt/fixwell/deploy/healthcheck.sh; do
         sleep 10
     done
     echo 'entrypoint: scheduled tasks: running every 60 s'
     while true; do
         sleep 60
-        if ! output="$(wp --url="$WP_HOME" --path=/var/www/html cron event run --due-now 2>&1)"; then
-            echo "entrypoint: scheduled tasks failed: ${output##*$'\n'}" >&2
-        fi
+        run_task fixwell deliver
+        run_task cron event run --due-now
     done
 }
 

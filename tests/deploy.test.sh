@@ -308,14 +308,6 @@ check 'form: it is delivered' '4 ok ok ok ok' "$(run_results)"
 assert 'form: the new run is that submission' jq -e '.runs[0].input | contains("phone=***99")' <<<"$(runs_json)"
 check 'form: it is stored' 4 "$(wp post list --post_type=fixwell_inquiry --post_status=any --format=count)"
 
-# Deliveries whose first attempt fails: this one command is given a receiver that is not there.
-# What retries them has the built-in one; it is looked at after the traffic checks.
-assert 'cron: three deliveries to a closed port' dc exec -T -e FIXWELL_WEBHOOK_URL=http://127.0.0.1:9 \
-    website wp --url="$site" fixwell demo seed --force
-# "<result> <result> …" of the runs of one attempt.
-results_of() { runs_json | jq -r --arg n "attempt $1/3" '[.runs[] | select(.input | endswith($n)) | .result] | join(" ")'; }
-retried() { [[ "$(results_of 2)" == 'ok ok ok' ]]; }
-
 # --- the containers ---
 # shellcheck disable=SC2016 # expanded inside the container
 process_facts='cat /proc/[0-9]*/status 2>/dev/null | awk "/^(Uid|CapEff|NoNewPrivs):/ { print \$1 \$2 }" | sort -u | paste -sd " " -'
@@ -441,12 +433,22 @@ printf 'load: most health probes failed in a row: %s\n' "$streak"
 sleep 10
 check 'traffic: healthy after a calm period' healthy "$(health_of "$web")"
 
-# --- what is due runs without anyone's help ---
-# With WordPress's scheduler off, no page view can have started these.
+# --- what is due is delivered without anyone's help ---
+# Deliveries whose first attempt fails: this one command is given a receiver that is not there. The
+# runner has the built-in one. Made after the load, which keeps every worker busy and could make the
+# retry time out.
+assert 'cron: three deliveries to a closed port' dc exec -T -e FIXWELL_WEBHOOK_URL=http://127.0.0.1:9 \
+    website wp --url="$site" fixwell demo seed --force
+# "<result> <result> …" of the runs of one attempt.
+results_of() { runs_json | jq -r --arg n "attempt $1/3" '[.runs[] | select(.input | endswith($n)) | .result] | join(" ")'; }
+retried() { [[ "$(results_of 2)" == 'ok ok ok' ]]; }
+# With WordPress's scheduler off, no page view can have made these.
 wait_seconds=150 wait_until retried || true
 check 'cron: the failed first attempts' 'error error error' \
     "$(runs_json | jq -r '[.runs[] | select(.output == "connection failed") | .result] | join(" ")')"
 check 'cron: each is retried after a minute and delivered' 'ok ok ok' "$(results_of 2)"
+check 'cron: the delivery command finds nothing left' 'Success: Attempted 0 deliveries.' \
+    "$(wp fixwell deliver 2>&1)"
 # The runner's own child, between two runs: its variables and open files.
 runner_waits() {
     # shellcheck disable=SC2016 # expanded inside the container
