@@ -34,4 +34,6 @@ if ! attempt; then
         exit 1
     fi
 fi
+# The website container's Apache answers the built-in receiver. A failure leaves the site restored.
+wp fixwell demo seed || echo 'reset: warning: the demo inquiries were not seeded' >&2
 echo 'reset: done'

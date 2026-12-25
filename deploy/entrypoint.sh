@@ -25,6 +25,24 @@ require_environment() {
     fi
 }
 
+# Gives the run log something to show. Only once Apache serves, so that the plugin's own receiver
+# can answer. Says one line, and whatever happens the site carries on.
+seed_demo_when_healthy() {
+    local deadline=$((SECONDS + 180)) output
+    until /opt/fixwell/deploy/healthcheck.sh; do
+        if ((SECONDS >= deadline)); then
+            echo 'entrypoint: demo seed skipped: the site was not healthy after 180 s' >&2
+            return
+        fi
+        sleep 2
+    done
+    if output="$(wp --url="$WP_HOME" --path=/var/www/html fixwell demo seed 2>&1)"; then
+        echo "entrypoint: demo seed: ${output##*$'\n'}"
+    else
+        echo "entrypoint: demo seed failed: ${output##*$'\n'}" >&2
+    fi
+}
+
 case "${1:-}" in
     apache2-foreground)
         require_environment
@@ -36,6 +54,8 @@ case "${1:-}" in
         # Keeps them out of the environment of Apache and PHP. The container's configuration still
         # holds them, so anything else started in it gets them; the health check drops them itself.
         unset WP_ADMIN_USER WP_ADMIN_PASSWORD WP_ADMIN_EMAIL
+        # In a subshell, so that Apache does not get a child it knows nothing about.
+        (seed_demo_when_healthy &)
         ;;
     # Checked before the reset drops anything.
     */reset.sh) require_environment ;;

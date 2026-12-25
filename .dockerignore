@@ -4,6 +4,10 @@
 !provision
 !wp-content/mu-plugins
 !wp-content/themes/fixwell
+!wp-content/plugins/fixwell-connect
+wp-content/plugins/fixwell-connect/tests
+wp-content/plugins/fixwell-connect/vendor
+wp-content/plugins/fixwell-connect/phpunit.xml.dist
 # The Elementor pages take their content from provision/elementor/templates.
 provision/content/pages/home.html
 provision/content/pages/services.html
