@@ -332,4 +332,49 @@ final class ContactFormTest extends IntegrationTestCase {
 		$rows = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->options} WHERE option_name LIKE '\\_transient\\_fixwell\\_form\\_%'" );
 		$this->assertLessThanOrEqual( 100, $rows );
 	}
+
+	/**
+	 * A page that shows a visitor what they typed must not be kept by anyone.
+	 *
+	 * @param array<string, string> $query Query of the request.
+	 * @dataProvider feedback_queries
+	 */
+	public function test_a_page_with_feedback_is_not_cached( array $query ): void {
+		$_GET = $query;
+
+		$headers = apply_filters( 'wp_headers', array( 'Content-Type' => 'text/html' ), $GLOBALS['wp'] );
+
+		$this->assertStringContainsString( 'no-store', $headers['Cache-Control'] ?? '' );
+		$this->assertSame( 'text/html', $headers['Content-Type'] );
+	}
+
+	/**
+	 * Addresses a submission redirects to.
+	 */
+	public static function feedback_queries(): array {
+		return array(
+			'result'           => array( array( 'fixwell_inquiry' => 'sent' ) ),
+			'token'            => array( array( 'fixwell_form' => '1-' . str_repeat( 'a', 32 ) ) ),
+			'result and token' => array(
+				array(
+					'fixwell_inquiry' => 'invalid',
+					'fixwell_form'    => '1-' . str_repeat( 'a', 32 ),
+				),
+			),
+		);
+	}
+
+	/**
+	 * An ordinary view keeps its headers.
+	 */
+	public function test_an_ordinary_view_keeps_its_headers(): void {
+		$_GET = array( 'page_id' => '7' );
+
+		$headers = apply_filters( 'wp_headers', array( 'Content-Type' => 'text/html' ), $GLOBALS['wp'] );
+
+		// Other code adds headers of its own here; none of them is about caching.
+		foreach ( array( 'Cache-Control', 'Expires', 'Last-Modified' ) as $name ) {
+			$this->assertArrayNotHasKey( $name, $headers );
+		}
+	}
 }

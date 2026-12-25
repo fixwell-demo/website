@@ -126,6 +126,21 @@ final class ContactForm {
 	}
 
 	/**
+	 * A page asked for with a result or a feedback token can show what the visitor typed, so no
+	 * browser or cache may keep it. Every other page keeps its headers.
+	 *
+	 * @param array<string, string|false> $headers Response headers, as the `wp_headers` filter has them.
+	 * @return array<string, string|false>
+	 */
+	public function headers( array $headers ): array {
+		// Only the presence of the parameters matters; nothing is read from them.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		return isset( $_GET['fixwell_inquiry'] ) || isset( $_GET['fixwell_form'] )
+			? array_merge( $headers, wp_get_nocache_headers() )
+			: $headers;
+	}
+
+	/**
 	 * The shortcode.
 	 */
 	public function render(): string {

@@ -86,6 +86,9 @@ final class Plugin {
 		add_action( 'admin_menu', fn() => $this->settings_page()->add_page() );
 		add_action( 'admin_init', fn() => $this->settings_page()->register_settings() );
 
+		// Sent before the template is rendered, unlike anything the shortcode could send.
+		add_filter( 'wp_headers', fn( array $headers ): array => $this->contact_form()->headers( $headers ) );
+
 		add_action( 'admin_post_nopriv_' . ContactForm::ACTION, array( $this, 'submit' ) );
 		add_action( 'admin_post_' . ContactForm::ACTION, array( $this, 'submit' ) );
 		add_action( 'admin_post_' . SettingsPage::TEST_ACTION, fn() => $this->settings_page()->handle_test_event() );

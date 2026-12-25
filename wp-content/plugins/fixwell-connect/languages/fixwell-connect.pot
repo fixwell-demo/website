@@ -8,7 +8,7 @@ msgstr ""
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2026-12-25T00:26:20+00:00\n"
+"POT-Creation-Date: 2026-12-25T00:49:07+00:00\n"
 "Project-Id-Version: Fixwell Connect 0.1.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/fixwell-connect\n"
 "X-Domain: fixwell-connect\n"
@@ -33,140 +33,140 @@ msgstr ""
 msgid "Fixwell Connect is not running: its dependencies are not installed. Run \"composer install\" in the plugin directory."
 msgstr ""
 
-#: src/Form/ContactForm.php:162
+#: src/Form/ContactForm.php:177
 msgid "Leave this field empty"
 msgstr ""
 
-#: src/Form/ContactForm.php:188
+#: src/Form/ContactForm.php:203
 msgid "Send request"
 msgstr ""
 
-#: src/Form/ContactForm.php:205
+#: src/Form/ContactForm.php:220
 msgid "Thank you. Your request has been received."
 msgstr ""
 
-#: src/Form/ContactForm.php:206
+#: src/Form/ContactForm.php:221
 msgid "Your request was not sent. Please check the form and try again."
 msgstr ""
 
-#: src/Form/ContactForm.php:207
+#: src/Form/ContactForm.php:222
 msgid "The demo limit for your connection is reached. Please try again in an hour."
 msgstr ""
 
-#: src/Form/ContactForm.php:208
+#: src/Form/ContactForm.php:223
 msgid "The demo limit for today is reached. Please try again tomorrow."
 msgstr ""
 
-#: src/Form/ContactForm.php:209
+#: src/Form/ContactForm.php:224
 msgid "Your request could not be sent. Please reload the page and try again."
 msgstr ""
 
-#: src/Form/ContactForm.php:217
+#: src/Form/ContactForm.php:232
 msgid "Your form expired before it was sent. Please check it and send it again."
 msgstr ""
 
-#: src/Form/ContactForm.php:266
+#: src/Form/ContactForm.php:281
 msgid "Plumbing"
 msgstr ""
 
-#: src/Form/ContactForm.php:267
+#: src/Form/ContactForm.php:282
 msgid "Electrical"
 msgstr ""
 
-#: src/Form/ContactForm.php:268
+#: src/Form/ContactForm.php:283
 msgid "Cleaning"
 msgstr ""
 
-#: src/Form/ContactForm.php:269
+#: src/Form/ContactForm.php:284
 msgid "Appliance repair"
 msgstr ""
 
-#: src/Form/ContactForm.php:270
+#: src/Form/ContactForm.php:285
 msgid "Something else"
 msgstr ""
 
-#: src/Form/ContactForm.php:276
+#: src/Form/ContactForm.php:291
 msgid "Choose a service"
 msgstr ""
 
-#: src/Form/ContactForm.php:311
-#: src/Form/ContactForm.php:355
+#: src/Form/ContactForm.php:326
+#: src/Form/ContactForm.php:370
 msgid "(required)"
 msgstr ""
 
-#: src/Form/ContactForm.php:355
+#: src/Form/ContactForm.php:370
 msgid "(optional)"
 msgstr ""
 
-#: src/Form/ContactForm.php:391
+#: src/Form/ContactForm.php:406
 msgid "this field is required."
 msgstr ""
 
-#: src/Form/ContactForm.php:392
+#: src/Form/ContactForm.php:407
 msgid "this is too long."
 msgstr ""
 
-#: src/Form/ContactForm.php:393
+#: src/Form/ContactForm.php:408
 msgid "this value is not accepted."
 msgstr ""
 
-#: src/Form/ContactForm.php:394
+#: src/Form/ContactForm.php:409
 msgid "enter an e-mail address like name@example.com."
 msgstr ""
 
-#: src/Form/ContactForm.php:395
+#: src/Form/ContactForm.php:410
 msgid "enter a valid date."
 msgstr ""
 
-#: src/Form/ContactForm.php:396
+#: src/Form/ContactForm.php:411
 msgid "choose today or a later day."
 msgstr ""
 
-#: src/Form/ContactForm.php:397
+#: src/Form/ContactForm.php:412
 msgid "choose a day within a year from today."
 msgstr ""
 
 #. translators: 1: label of the form field, 2: what is wrong with it.
-#: src/Form/ContactForm.php:402
+#: src/Form/ContactForm.php:417
 #, php-format
 msgid "%1$s: %2$s"
 msgstr ""
 
-#: src/Form/ContactForm.php:416
+#: src/Form/ContactForm.php:431
 #: src/Inquiry/InquiryPostType.php:131
 msgid "Name"
 msgstr ""
 
-#: src/Form/ContactForm.php:417
+#: src/Form/ContactForm.php:432
 #: src/Inquiry/InquiryPostType.php:132
 msgid "E-mail"
 msgstr ""
 
-#: src/Form/ContactForm.php:418
+#: src/Form/ContactForm.php:433
 #: src/Inquiry/InquiryPostType.php:133
 msgid "Phone"
 msgstr ""
 
-#: src/Form/ContactForm.php:419
+#: src/Form/ContactForm.php:434
 #: src/Inquiry/InquiryPostType.php:134
 msgid "Service"
 msgstr ""
 
-#: src/Form/ContactForm.php:420
+#: src/Form/ContactForm.php:435
 #: src/Inquiry/InquiryPostType.php:135
 msgid "Preferred date"
 msgstr ""
 
-#: src/Form/ContactForm.php:421
+#: src/Form/ContactForm.php:436
 #: src/Inquiry/InquiryPostType.php:136
 msgid "Postcode"
 msgstr ""
 
-#: src/Form/ContactForm.php:422
+#: src/Form/ContactForm.php:437
 msgid "How can we help?"
 msgstr ""
 
-#: src/Form/ContactForm.php:423
+#: src/Form/ContactForm.php:438
 msgid "I agree that my request is stored and sent to the company's systems."
 msgstr ""
 
