@@ -85,6 +85,8 @@ wait_until() { # command...
         sleep 1
     done
 }
+# Read anew at every call, so it can be waited for.
+website_logged() { grep -qF "$1" <<<"$(dc logs website 2>&1)"; }
 runs_json() { curl --silent --fail --max-time 30 "$site/wp-json/fixwell/v1/runs"; }
 # "<count> <result> …" of the public run log, e.g. "3 ok ok ok".
 run_results() { runs_json | jq -r '[(.runs | length), .runs[].result] | map(tostring) | join(" ")'; }
@@ -284,8 +286,8 @@ check 'http: the home page refers to no other host' '' "$foreign"
 # --- the plugin ---
 # The inquiries are seeded in the background, once the site serves.
 assert 'runs: three demo deliveries through the built-in receiver' wait_until runs_are '3 ok ok ok'
-assert 'runs: the start says that it seeded' wait_until bash -c \
-    'grep -q "entrypoint: demo seed: Success: Three inquiries stored" <<<"$1"' _ "$(dc logs website 2>&1)"
+assert 'runs: the start says that it seeded' wait_until website_logged \
+    'entrypoint: demo seed: Success: Three inquiries stored'
 runs="$(runs_json)" || runs=''
 assert 'runs: the shape the hub reads' jq -e '.skill == "wordpress-external-integration" and keys == ["runs", "skill"]
     and all(.runs[]; keys == ["at", "duration_ms", "input", "output", "result"])' <<<"$runs"
