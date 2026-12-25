@@ -62,8 +62,14 @@ lint: env vendor/.installed ## Check the PHP, the shell scripts and the Compose 
 		koalaman/shellcheck:v0.12.0 bin/*.sh provision/*.sh tests/*.sh deploy/*.sh
 	docker compose config -q
 
+# PHPUnit 9 exits 0 when it finds no tests: require a summary that counts at least one.
+define run_tests
+status=0; out="$$($(1))" || status=$$?; printf '%s\n' "$$out"; [ $$status -eq 0 ] || exit $$status; \
+	printf '%s\n' "$$out" | grep -Eq '^(OK \(|Tests: )[1-9]' || { echo 'No tests ran.' >&2; exit 1; }
+endef
+
 test-php: $(PLUGIN_DIR)/vendor/.installed ## Run the plugin's PHP tests (needs the stack: make up)
-	cd $(PLUGIN_DIR) && vendor/bin/phpunit --testsuite unit
+	cd $(PLUGIN_DIR) && $(call run_tests,vendor/bin/phpunit --testsuite unit)
 	$(MAKE) test-php-integration
 
 # The WordPress test library empties the tables it uses, so it gets a database of its own (the name
@@ -81,8 +87,8 @@ test-php-integration: $(PLUGIN_DIR)/vendor/.installed
 	echo "CREATE DATABASE IF NOT EXISTS $(TEST_DB); GRANT ALL PRIVILEGES ON $(TEST_DB).* TO '$$user'@'%';" \
 		| docker compose exec -T db sh -c 'MYSQL_PWD="$$MARIADB_ROOT_PASSWORD" exec mariadb -uroot'; \
 	FIXWELL_RUNS_SCHEMA="$$(cat contracts/runs.schema.json)"; export FIXWELL_RUNS_SCHEMA; \
-	docker compose run --rm -T --no-deps -e FIXWELL_RUNS_SCHEMA -w /var/www/html/$(PLUGIN_DIR) wpcli \
-		php vendor/bin/phpunit --testsuite integration --bootstrap tests/integration/bootstrap.php
+	$(call run_tests,docker compose run --rm -T --no-deps -e FIXWELL_RUNS_SCHEMA -w /var/www/html/$(PLUGIN_DIR) wpcli \
+		php vendor/bin/phpunit --testsuite integration --bootstrap tests/integration/bootstrap.php)
 
 test: deps ## Run all checks
 	$(MAKE) lint

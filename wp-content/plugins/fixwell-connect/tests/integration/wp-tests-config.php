@@ -6,7 +6,8 @@
  * @package Fixwell\Connect
  */
 
-// The name is also in the root Makefile, which creates the database and removes it afterwards.
+// The name is also in the root Makefile, which creates the database when it is missing and keeps it:
+// it stays in the development database volume and is used again.
 $fixwell_test_db = 'wordpress_test';
 
 if ( getenv( 'WORDPRESS_DB_NAME' ) === $fixwell_test_db ) {
