@@ -28,7 +28,7 @@ PLAYWRIGHT_INSTALL_ARGS ?=
 deps: vendor/.installed node_modules/.installed $(PLUGIN_DIR)/vendor/.installed ## Install the development tools
 	npx playwright install $(PLAYWRIGHT_INSTALL_ARGS) chromium
 
-up: env ## Start WordPress, the database and the mock receiver
+up: env $(PLUGIN_DIR)/vendor/.installed ## Start WordPress, the database and the mock receiver
 	docker compose up -d --wait db wordpress mock-receiver
 
 provision: ## Install and configure the site
