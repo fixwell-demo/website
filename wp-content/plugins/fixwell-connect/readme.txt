@@ -12,9 +12,10 @@ Stores contact form inquiries and sends them to other systems as signed webhooks
 
 Fixwell is a fictional company. This is a working demo lab by Andrei Hurjui; all data is made up.
 
-This version holds the plugin's core: validation of a submission, the `inquiry.created` event,
-its HMAC-SHA256 signature, masking of personal values and submission limits. It adds nothing to a
-site yet.
+The plugin provides the `[fixwell_contact_form]` shortcode, private storage of inquiries, the signed
+`inquiry.created` webhook with retries and a masked run log, REST routes under `fixwell/v1`, a
+settings page and the `wp fixwell demo` commands. The receiver and the shared secret come from the
+environment (`FIXWELL_WEBHOOK_URL`, `FIXWELL_WEBHOOK_SECRET`).
 
 == Installation ==
 

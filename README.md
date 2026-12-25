@@ -19,9 +19,9 @@ When finished, the project contains:
 - A documented **hardening** checklist, applied by script
 
 Today the repository has WordPress with provisioning, the `fixwell` child theme, the
-Elementor pages (Home, Services, About, Contact) and the demo notice as a must-use plugin.
-The custom plugin, the custom widget, the shop, the webhooks and the hardening checklist
-are not in the repository yet.
+Elementor pages (Home, Services, About, Contact), the demo notice as a must-use plugin and the
+`fixwell-connect` plugin with the contact form and its signed webhook. The custom widget, the shop,
+the order webhook and the hardening checklist are not in the repository yet.
 
 ## Demonstrated features
 
@@ -43,27 +43,31 @@ its source and tests are.
 **Requirements:** Docker with Compose, GNU Make, Node 22+, PHP 8.2+ with Composer, openssl.
 
 Start it with `make up provision`, then open http://localhost:8080. `make up` creates
-`.env` with random secrets if there is none, and starts WordPress and MariaDB. `make provision`
-installs WordPress, the pinned parent theme and plugins, activates the `fixwell` theme, and seeds the
-fictional pages and posts. Running `make provision` again creates nothing twice. Each run enforces the
+`.env` with random secrets if there is none (and appends to an older one what it lacks), installs the
+plugin's Composer autoloader, and starts WordPress, MariaDB and the mock receiver. `make provision`
+installs WordPress, the pinned parent theme and plugins, activates the `fixwell` theme and the
+`fixwell-connect` plugin, seeds the fictional pages and posts and sends three fictional inquiries to
+the mock receiver. Running `make provision` again creates and sends nothing twice. Each run enforces the
 pinned core, plugin and parent theme versions, the site address, the admin password and email from `.env`,
 the content author (`fixwell-team`), the menus, the page summaries and the Elementor kit settings.
 It stops if there is an administrator other than the configured one. An Elementor page template is applied
 when its file has changed; a page edited in the Elementor editor is left as it is until it is exported with
 `make export-templates` or the site is reset with `make reset`.
 
-Run every check with `make test`. It runs lint, the `.env` generator and showcase tests,
-then starts the stack, provisions it, runs the provisioning test and the Playwright smoke tests.
+Run every check with `make test`. It runs lint, the `.env` generator, showcase and event contract
+tests, then starts the stack, runs the plugin's PHP tests, provisions the site, runs the provisioning
+test and the browser tests.
 
 | Target | What it does |
 |---|---|
 | `make env` | Create `.env` with random secrets (never overwrites) |
-| `make up` | Start WordPress and the database |
+| `make up` | Start WordPress, the database and the mock receiver |
 | `make provision` | Install and configure the site |
 | `make down` | Stop the stack and keep the data |
 | `make reset` | Delete all data, then start and provision again |
 | `make wp cmd="plugin list"` | Run WP-CLI in the helper container |
 | `make export-templates` | Write the Elementor pages back to `provision/elementor/templates/` |
+| `make test-php` | Run the plugin's PHP tests (needs `make up`) |
 | `make lint` | Check the PHP (PHPCS), the shell scripts (ShellCheck) and the Compose file |
 | `make test` | Run all checks, including the provisioning and browser tests |
 | `make deps` | Install the development tools (Composer, npm, Chromium for Playwright) |
@@ -83,6 +87,8 @@ to the same address, as provisioning and the smoke tests use it.
 | WordPress image | `wordpress:7.2.0-php8.3-apache` | `compose.yml` |
 | WP-CLI image | `wordpress:cli-3.0.1-php8.3` | `compose.yml` |
 | MariaDB image | `mariadb:11.8.10` | `compose.yml` |
+| Node image (mock receiver) | `node:22.24.0-alpine3.25` | `compose.yml` |
+| Composer image (plugin autoloader in the image) | `composer:2.11.4` | `deploy/Dockerfile` |
 | WordPress core | 7.2 | `provision/core.txt` |
 | Hello Elementor (theme, status `parent`) | 3.5.2 | `provision/themes.txt` |
 | Elementor (plugin, status `active`) | 4.4.4 | `provision/plugins.txt` |
@@ -124,6 +130,34 @@ no template file).
 A committed template file can also be imported into Elementor's template library with
 Elementor's own importer, for example `wp elementor library import <file>`.
 
+## Plugin
+
+`wp-content/plugins/fixwell-connect/` is the site's own plugin. It provides:
+
+- the contact form, `[fixwell_contact_form]`, on the Contact page: a plain HTML form that works
+  without JavaScript, with a nonce, a honeypot, a minimum and maximum age and submission limits
+  (5 an hour for one address, 200 a day for the site)
+- private storage of inquiries, listed in wp-admin for administrators only
+- an `inquiry.created` webhook (`contracts/inquiry.created.json`) signed with HMAC-SHA256, tried up
+  to three times, each attempt recorded with personal values masked
+- REST routes under `fixwell/v1`: `runs` (public, masked), `demo-receiver` (accepts signed events)
+  and `inquiries` (administrators)
+- a settings page, and `wp fixwell demo seed` / `wp fixwell demo reset --yes`
+
+**Try the form locally:** after `make up provision`, open http://localhost:8080/contact/ and send it
+with made-up details (wait a few seconds after the page loads: faster is treated as a bot). The
+delivery appears at http://localhost:8080/wp-json/fixwell/v1/runs.
+
+**Mock receiver:** `tests/mock-receiver/server.mjs` stands in for the system that receives the events.
+It checks the signature and the timestamp and keeps the last accepted events in memory, at
+http://127.0.0.1:8081/received (port: `MOCK_RECEIVER_PORT`). Its log, one line per request without
+the body, is `docker compose logs mock-receiver`. In the development stack WordPress cannot call
+itself, so a waiting retry runs with `make wp cmd="cron event run fixwell_connect_retry"`.
+
+The receiver and the secret come from `FIXWELL_WEBHOOK_URL` and `FIXWELL_WEBHOOK_SECRET`; without a
+secret nothing is sent and the run says so. The plugin's PHP tests run with `make test-php`: unit
+tests, and integration tests on the WordPress test library in a database of their own.
+
 ## Deployment
 
 The `main` branch is deployed to `https://site.fixwelldemo.com` as an immutable image: the code is
@@ -135,14 +169,18 @@ image locally.
 
 | File | What it checks |
 |---|---|
-| `tests/make-env.test.sh` | `bin/make-env.sh` on a copy of the repo: file mode, secret length and uniqueness, defaults, and that a second run changes nothing |
+| `tests/make-env.test.sh` | `bin/make-env.sh` on a copy of the repo: file mode, secret length and uniqueness, defaults, that an older file gets only what it lacks, and that a second run changes nothing |
 | `tests/showcase.test.mjs` | `showcase.yml` against the hub's schema, the project name, unique skill slugs and that every path exists |
-| `tests/provision.test.sh` | The running site: pinned versions, options, the admin account, seeded content, menus, the Elementor pages and the kit colours. It is also run against a damaged site (drifted versions, address, password, author, menu, page summaries, Elementor page templates, a deleted template hash, a stray administrator), and checks that a second provisioning run repairs each one and changes nothing. Failure cases must stop provisioning: an invalid template, an unknown widget and a missing template file |
+| `wp-content/plugins/fixwell-connect/tests/unit/` | The plugin's logic without WordPress: signing, event building, validation, masking, rate limiting, configuration |
+| `wp-content/plugins/fixwell-connect/tests/integration/` | The plugin on the WordPress test library: form, storage, delivery and retries, REST routes, settings page, WP-CLI commands, uninstall |
+| `tests/contracts.test.mjs` | The event schemas, and that the events the plugin builds match them |
+| `tests/provision.test.sh` | The running site: pinned versions, options, the admin account, seeded content, menus, the Elementor pages and the kit colours. It is also run against a damaged site (drifted versions, address, password, author, menu, page summaries, Elementor page templates, a deleted template hash, a stray administrator), and checks that a second provisioning run repairs each one and changes nothing. Failure cases must stop provisioning: an invalid template, an unknown widget and a missing template file. The plugin is active, the seeded inquiries reached the mock receiver signed, the public runs show nothing unmasked and the Contact page holds the form |
 | `tests/e2e/smoke.spec.ts` | In a browser at desktop (1280 px) and phone (375 px) widths, as are the three files below: the site is up, shows the demo notice (the embedded view too), asks not to be indexed (`noindex` meta tag and `X-Robots-Tag` header) and its menu navigates |
 | `tests/e2e/site.spec.ts` | On every page, a post, search results and a missing page: status, one heading and main landmark, named navigation, demo notice, no horizontal scroll, no request to another origin, and an accessibility scan (axe, WCAG 2.1 A and AA), on the phone also with the menu open |
 | `tests/e2e/navigation.spec.ts` | The header and footer menus by mouse, keyboard and touch: order, current and highlighted items, the phone toggle (also without scripts or when the script fails to load), the skip link, focus indicators and hover |
 | `tests/e2e/pages.spec.ts` | What each page says and links to: home, services and prices, team, contact details and opening hours, post cards, a post, search summaries, the missing page, and that the embedded view of a post stays on its own origin |
-| `tests/deploy.test.sh` | The production image: `deploy/compose.yml` against the server's rules, what a visitor cannot reach, non-root and read-only containers, pinned versions, concurrent traffic, the repair of a broken installation, a restart, the nightly reset and a failing step in it, a missing or empty `.env`, an interrupted database initialisation, the https settings, no secret in any log, and the browser tests against the image |
+| `tests/e2e/contact-form.spec.ts` | The contact form: labels and markers, errors and keyboard use, HTML shown back as text, a signed delivery, a too-fast submission, a retry. Tests with `@writes` in their title send inquiries; `--grep-invert @writes` leaves them out |
+| `tests/deploy.test.sh` | The production image: `deploy/compose.yml` against the server's rules, what a visitor cannot reach, non-root and read-only containers, pinned versions, concurrent traffic, the repair of a broken installation, a restart, the nightly reset and a failing step in it, a missing or empty `.env`, an interrupted database initialisation, the https settings, no secret in any log, the plugin (without development packages, seeded runs, a form submission, a start without the webhook secret, the visitor's address behind the proxy) and the browser tests against the image |
 
 CI (`.github/workflows/ci.yml`) runs lint, these tests, the `composer audit` and `npm audit`
 dependency checks, and builds and tests the production image on every pull request. On `main` it

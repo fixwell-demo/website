@@ -36,7 +36,8 @@ volumes and a few `tmpfs` directories are writable.
 At start the `website` container checks its variables, provisions the site and only then starts
 Apache, so a passing health check also means the site is provisioned. The administrator's login,
 password and email are dropped from the environment before Apache starts, and by the health check
-before it runs. An installation that a stop left half-done is removed and done again; when the
+before it runs. Once the site is healthy, a background step sends three fictional inquiries if
+there are none (`wp fixwell demo seed`) and logs one line. An installation that a stop left half-done is removed and done again; when the
 database cannot be read to decide that, the start stops and nothing is changed.
 
 Only one provisioning run works on the database at a time. The `website` start and the `reset`
@@ -56,6 +57,10 @@ initialisation that is neither logged nor kept. Before MariaDB starts, its entry
 
 The web server (`deploy/apache.conf`):
 
+- takes the visitor's address from Cloudflare's `CF-Connecting-IP` header, which the reverse proxy
+  passes through, and believes it only from a peer on a private network. The contact form's limit per
+  visitor depends on it. Another container on the shared network could forge the header; the limit
+  for the whole site still holds then
 - refuses `xmlrpc.php`, `wp-admin/install.php` and `wp-admin/setup-config.php`
 - refuses PHP, PHTML and PHAR files under `wp-content/uploads`
 - refuses `readme`, `license` and `changelog` files, and dot-files
@@ -82,6 +87,7 @@ Plugins and themes cannot be installed or updated on the server. A new version i
 | `WORDPRESS_SECURE_AUTH_SALT` | WordPress salt, at least 32 characters |
 | `WORDPRESS_LOGGED_IN_SALT` | WordPress salt, at least 32 characters |
 | `WORDPRESS_NONCE_SALT` | WordPress salt, at least 32 characters |
+| `FIXWELL_WEBHOOK_SECRET` | Signs the inquiry events. Optional: without it the site runs and every delivery is recorded as skipped |
 
 The server creates the file empty, owned by root with mode 600. Fill it by running this as root on
 the server. It generates the secrets there, prints none of them and leaves a file that already has
@@ -108,10 +114,29 @@ WORDPRESS_AUTH_SALT=$(openssl rand -hex 32)
 WORDPRESS_SECURE_AUTH_SALT=$(openssl rand -hex 32)
 WORDPRESS_LOGGED_IN_SALT=$(openssl rand -hex 32)
 WORDPRESS_NONCE_SALT=$(openssl rand -hex 32)
+FIXWELL_WEBHOOK_SECRET=$(openssl rand -hex 24)
 EOF
     )
 fi
 ```
+
+A file written before the webhook secret existed gets it with this one line, which prints nothing and
+does nothing when the name is already there:
+
+```sh
+sudo sh -c 'f=/opt/fixwell/website/.env; grep -q "^FIXWELL_WEBHOOK_SECRET=" "$f" || { v=$(openssl rand -hex 24) && printf "\nFIXWELL_WEBHOOK_SECRET=%s\n" "$v" >>"$f"; }'
+```
+
+Add it before the deploy that first includes the plugin. A start without it records the three demo
+deliveries as skipped, and they stay so until the next nightly reset.
+
+### Where the events go
+
+By default to the plugin's own receiver, `POST /wp-json/fixwell/v1/demo-receiver`, which checks the
+signature as a real receiver would and keeps nothing but what it needs to recognise a repeat. The
+`website` service calls it on `127.0.0.1`, the `reset` service on `http://website:8080`. To send them
+to another system, add `FIXWELL_WEBHOOK_URL=https://…` to the `.env` file and give that system the
+same secret; it takes effect at the next deploy.
 
 To read the administrator's login and password: `sudo grep '^WP_ADMIN_' /opt/fixwell/website/.env`.
 
@@ -135,8 +160,8 @@ the existing administrator is not the configured one.
 
 ## Nightly reset
 
-At 03:00 UTC the server runs the `reset` service. It empties the database and `uploads` and
-provisions again, so changes made on the server are lost. The site answers with errors while it
+At 03:00 UTC the server runs the `reset` service. It empties the database and `uploads`,
+provisions again and seeds the demo inquiries, so changes made on the server are lost. The site answers with errors while it
 runs. It first waits for the provisioning lock if the site is starting, and a `website` start waits
 for the reset in the same way. A failed step does not stop the provisioning that follows, and the whole sequence is tried a
 second time; the service exits non-zero, naming the step, only if the second try fails too.
