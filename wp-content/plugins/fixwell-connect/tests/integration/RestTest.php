@@ -11,6 +11,7 @@ namespace Fixwell\Connect\Tests\Integration;
 
 use Fixwell\Connect\Inquiry\Inquiry;
 use WP_REST_Request;
+use Spy_REST_Server;
 use WP_REST_Response;
 
 /**
@@ -31,6 +32,8 @@ final class RestTest extends IntegrationTestCase {
 		$id = $this->plugin->repository()->save(
 			new Inquiry( 'Zebulon Quarrington', 'zeb.quarry@mail.example.net', '555-0188', 'cleaning', 'My hovercraft is full of eels', null, 'NB7 3XY', true, null )
 		);
+		// Refused, so that a later attempt still has something to send.
+		$this->answer = 500;
 		$this->plugin->dispatcher()->dispatch( $id );
 	}
 
@@ -127,9 +130,54 @@ final class RestTest extends IntegrationTestCase {
 		$sent = array();
 		$controller->cors( false, null, new WP_REST_Request( 'GET', '/wp/v2/posts' ) );
 		$this->assertSame( array(), $sent );
+	}
 
-		rest_get_server();
-		$this->assertTrue( has_filter( 'rest_pre_serve_request' ) );
+	/**
+	 * What WordPress sends for the runs route, however it is spelled, to a hostile origin: core's
+	 * own CORS headers and the plugin's replacement, through the server's real filter chain.
+	 *
+	 * @param string $route Route as requested.
+	 * @dataProvider spellings
+	 */
+	public function test_every_spelling_of_the_runs_route_is_served_to_the_hub_only( string $route ): void {
+		$server                    = new Spy_REST_Server();
+		$GLOBALS['wp_rest_server'] = $server;
+		// PHP's header() does nothing under PHPUnit: the controller writes where core writes.
+		$controller = $this->plugin->runs_controller(
+			static function ( string $line ) use ( $server ): void {
+				$server->send_header( ...explode( ': ', $line, 2 ) );
+			},
+			static function ( string $name ) use ( $server ): void {
+				$server->remove_header( $name );
+			}
+		);
+		remove_all_actions( 'rest_api_init' );
+		remove_all_filters( 'rest_pre_serve_request' );
+		add_action( 'rest_api_init', 'rest_api_default_filters' );
+		add_action( 'rest_api_init', array( $controller, 'register' ) );
+		do_action( 'rest_api_init', $server );
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_SERVER['HTTP_ORIGIN']    = 'https://evil.example';
+
+		try {
+			$server->serve_request( $route );
+		} finally {
+			unset( $_SERVER['HTTP_ORIGIN'] );
+		}
+
+		$this->assertSame( 200, $server->status );
+		$this->assertStringContainsString( '"skill":"wordpress-external-integration"', $server->sent_body );
+		$this->assertSame( 'https://fixwelldemo.com', $server->sent_headers['Access-Control-Allow-Origin'] ?? null );
+		$this->assertSame( 'Origin', $server->sent_headers['Vary'] ?? null );
+		$this->assertSame( 'no-store', $server->sent_headers['Cache-Control'] ?? null );
+		$this->assertArrayNotHasKey( 'Access-Control-Allow-Credentials', $server->sent_headers );
+	}
+
+	/**
+	 * Spellings core routes to the same controller.
+	 */
+	public static function spellings(): array {
+		return array( array( '/fixwell/v1/runs' ), array( '/fixwell/v1/RUNS' ), array( '/Fixwell/V1/Runs' ) );
 	}
 
 	/**

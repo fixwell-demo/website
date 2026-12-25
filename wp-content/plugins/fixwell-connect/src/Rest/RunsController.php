@@ -84,7 +84,9 @@ final class RunsController {
 	 * @param WP_REST_Request $request Request.
 	 */
 	public function cors( $served, $result, $request ) {
-		if ( '/fixwell/v1' . self::ROUTE === $request->get_route() ) {
+		// The pattern core routes with (case-insensitive, and `$` also before a final newline), so
+		// that no spelling reaches the runs without these headers.
+		if ( 1 === preg_match( '@^/fixwell/v1' . self::ROUTE . '$@i', $request->get_route() ) ) {
 			( $this->remove_header )( 'Access-Control-Allow-Credentials' );
 			( $this->send_header )( 'Access-Control-Allow-Origin: ' . self::ORIGIN );
 			( $this->send_header )( 'Vary: Origin' );
