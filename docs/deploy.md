@@ -40,6 +40,14 @@ before it runs. Once the site is healthy, a background step sends three fictiona
 there are none (`wp fixwell demo seed`) and logs one line. An installation that a stop left half-done is removed and done again; when the
 database cannot be read to decide that, the start stops and nothing is changed.
 
+The same background step then runs the scheduled tasks. WordPress's own scheduler is off on the
+server (`DISABLE_WP_CRON`): it starts from a page view with a request to the site's public address,
+which the container cannot rely on. Instead the `website` container runs
+`wp cron event run --due-now` every 60 seconds, so a retry of a delivery is made within about a
+minute of being due, also when nobody visits. It logs one line when it starts and one for each run
+that fails; a failed run does not stop the site. The `reset` service has no runner: what it
+schedules is picked up by the `website` container's.
+
 Only one provisioning run works on the database at a time. The `website` start and the `reset`
 service take the same lock, a file in the `uploads` volume, before they look at the site. A run that
 finds it held says so in its log and waits, for at most 300 seconds; then it exits with an error

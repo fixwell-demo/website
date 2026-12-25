@@ -79,7 +79,7 @@ status_of() { curl --silent --output /dev/null --max-time 30 --write-out '%{http
 value_of() { sed -n "s/^$1=//p" "$env_file"; }
 health_of() { docker inspect --format '{{.State.Health.Status}}' "$1" 2>/dev/null || echo gone; }
 wait_until() { # command...
-    local deadline=$((SECONDS + 60))
+    local deadline=$((SECONDS + ${wait_seconds:-60}))
     until "$@" >/dev/null 2>&1; do
         ((SECONDS < deadline)) || return 1
         sleep 1
@@ -288,6 +288,9 @@ check 'http: the home page refers to no other host' '' "$foreign"
 assert 'runs: three demo deliveries through the built-in receiver' wait_until runs_are '3 ok ok ok'
 assert 'runs: the start says that it seeded' wait_until website_logged \
     'entrypoint: demo seed: Success: Three inquiries stored'
+assert 'cron: the start says that it runs what is due' wait_until website_logged \
+    'entrypoint: scheduled tasks: running every 60 s'
+check "cron: WordPress's own scheduler is off" true "$(wp eval 'echo DISABLE_WP_CRON ? "true" : "false";')"
 runs="$(runs_json)" || runs=''
 assert 'runs: the shape the hub reads' jq -e '.skill == "wordpress-external-integration" and keys == ["runs", "skill"]
     and all(.runs[]; keys == ["at", "duration_ms", "input", "output", "result"])' <<<"$runs"
@@ -304,6 +307,14 @@ assert 'form: a submission is accepted' grep -q 'fixwell_inquiry=sent' <<<"$loca
 check 'form: it is delivered' '4 ok ok ok ok' "$(run_results)"
 assert 'form: the new run is that submission' jq -e '.runs[0].input | contains("phone=***99")' <<<"$(runs_json)"
 check 'form: it is stored' 4 "$(wp post list --post_type=fixwell_inquiry --post_status=any --format=count)"
+
+# Deliveries whose first attempt fails: this one command is given a receiver that is not there.
+# What retries them has the built-in one; it is looked at after the traffic checks.
+assert 'cron: three deliveries to a closed port' dc exec -T -e FIXWELL_WEBHOOK_URL=http://127.0.0.1:9 \
+    website wp --url="$site" fixwell demo seed --force
+# "<result> <result> …" of the runs of one attempt.
+results_of() { runs_json | jq -r --arg n "attempt $1/3" '[.runs[] | select(.input | endswith($n)) | .result] | join(" ")'; }
+retried() { [[ "$(results_of 2)" == 'ok ok ok' ]]; }
 
 # --- the containers ---
 # shellcheck disable=SC2016 # expanded inside the container
@@ -429,6 +440,28 @@ check 'traffic: the health status stayed healthy' healthy "$(printf '%s' "$statu
 printf 'load: most health probes failed in a row: %s\n' "$streak"
 sleep 10
 check 'traffic: healthy after a calm period' healthy "$(health_of "$web")"
+
+# --- what is due runs without anyone's help ---
+# With WordPress's scheduler off, no page view can have started these.
+wait_seconds=150 wait_until retried || true
+check 'cron: the failed first attempts' 'error error error' \
+    "$(runs_json | jq -r '[.runs[] | select(.output == "connection failed") | .result] | join(" ")')"
+check 'cron: each is retried after a minute and delivered' 'ok ok ok' "$(results_of 2)"
+# The runner's own child, between two runs: its variables and open files.
+runner_waits() {
+    # shellcheck disable=SC2016 # expanded inside the container
+    runner="$(in_site bash -c 'for process in /proc/[0-9]*; do
+            [[ "$(tr "\000" " " <"$process/cmdline")" == "sleep 60 " ]] || continue
+            echo found
+            tr "\000" "\n" <"$process/environ" | cut -d= -f1
+            ls -l "$process/fd"
+        done 2>/dev/null')" && grep -qx found <<<"$runner"
+}
+runner=''
+assert 'cron: the runner waits between two runs' wait_until runner_waits
+refute 'cron: it has no administrator variable' grep -q '^WP_ADMIN_' <<<"$runner"
+refute 'cron: it does not hold the provisioning lock' grep -q 'fixwell-provision.lock' <<<"$runner"
+refute 'cron: no run has failed' website_logged 'entrypoint: scheduled tasks failed'
 
 # --- a broken installation heals at the next start ---
 provision_again() { in_site bash /opt/fixwell/provision/provision.sh 2>&1; }

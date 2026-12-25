@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Starting the site or resetting it needs the whole environment; the site is provisioned before
-# Apache serves anything. Any other command runs as given.
+# Apache serves anything, and tasks that need a served site run behind it. Any other command runs
+# as given.
 set -euo pipefail
 
 # shellcheck source=deploy/lock.sh
@@ -43,6 +44,29 @@ seed_demo_when_healthy() {
     fi
 }
 
+# WordPress's own scheduler is off (wp-config.php): it asks for the site at its public address,
+# which the container cannot rely on. This runs what is due, such as the retry of a delivery,
+# for as long as the container does.
+run_scheduled_tasks() {
+    local output
+    until /opt/fixwell/deploy/healthcheck.sh; do
+        sleep 10
+    done
+    echo 'entrypoint: scheduled tasks: running every 60 s'
+    while true; do
+        sleep 60
+        if ! output="$(wp --url="$WP_HOME" --path=/var/www/html cron event run --due-now 2>&1)"; then
+            echo "entrypoint: scheduled tasks failed: ${output##*$'\n'}" >&2
+        fi
+    done
+}
+
+# One after the other, so that only one WP-CLI process runs beside Apache.
+after_start() {
+    seed_demo_when_healthy
+    run_scheduled_tasks
+}
+
 case "${1:-}" in
     apache2-foreground)
         require_environment
@@ -55,7 +79,7 @@ case "${1:-}" in
         # holds them, so anything else started in it gets them; the health check drops them itself.
         unset WP_ADMIN_USER WP_ADMIN_PASSWORD WP_ADMIN_EMAIL
         # In a subshell, so that Apache does not get a child it knows nothing about.
-        (seed_demo_when_healthy &)
+        (after_start &)
         ;;
     # Checked before the reset drops anything.
     */reset.sh) require_environment ;;
