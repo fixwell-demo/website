@@ -238,6 +238,61 @@ final class DispatcherTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * Cron can fire one event twice.
+	 */
+	public function test_the_same_attempt_is_made_once(): void {
+		$this->answer = 500;
+		$id           = $this->dispatch();
+
+		do_action( 'fixwell_connect_retry', $id, 2 );
+		do_action( 'fixwell_connect_retry', $id, 2 );
+		$this->plugin->dispatcher()->dispatch( $id );
+
+		$this->assertCount( 2, $this->requests );
+		$this->assertCount( 2, $this->plugin->run_log()->all() );
+	}
+
+	/**
+	 * A delivered event is not sent again.
+	 */
+	public function test_nothing_is_sent_after_a_2xx(): void {
+		$id = $this->dispatch();
+
+		$this->plugin->dispatcher()->retry( $id, 2 );
+		$this->plugin->dispatcher()->retry( $id, 3 );
+
+		$this->assertCount( 1, $this->requests );
+		$this->assertCount( 1, $this->plugin->run_log()->all() );
+	}
+
+	/**
+	 * A later success ends it too.
+	 */
+	public function test_nothing_is_sent_after_a_successful_retry(): void {
+		$this->answer = 500;
+		$id           = $this->dispatch();
+		$this->answer = 202;
+		$this->plugin->dispatcher()->retry( $id, 2 );
+		$this->plugin->dispatcher()->retry( $id, 3 );
+
+		$this->assertCount( 2, $this->requests );
+	}
+
+	/**
+	 * The run says what is really missing.
+	 */
+	public function test_a_missing_event_is_not_blamed_on_the_secret(): void {
+		$this->answer = 500;
+		$id           = $this->dispatch();
+		delete_post_meta( $id, '_fixwell_event_body' );
+
+		$this->plugin->dispatcher()->retry( $id, 2 );
+
+		$this->assertCount( 1, $this->requests );
+		$this->assertSame( 'skipped: no stored event', $this->plugin->run_log()->all()[0]['output'] );
+	}
+
+	/**
 	 * The log keeps the 50 newest runs.
 	 */
 	public function test_the_log_keeps_the_50_newest_runs(): void {

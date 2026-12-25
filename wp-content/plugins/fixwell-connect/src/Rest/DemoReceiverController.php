@@ -27,8 +27,11 @@ final class DemoReceiverController {
 	private const MAX_BYTES = 16384;
 	private const TOLERANCE = 300;
 
-	/** Longer than the window in which a signature is accepted, either side of now. */
-	private const MEMORY = 600;
+	/** A delivery: longer than the window in which its signature is accepted, either side of now. */
+	private const DELIVERY_MEMORY = 600;
+
+	/** An event: its retries are due within minutes, but cron can run them much later. */
+	private const EVENT_MEMORY = DAY_IN_SECONDS;
 
 	private const UUID = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iD';
 
@@ -64,6 +67,10 @@ final class DemoReceiverController {
 	/**
 	 * Whether the request is signed with the shared secret and fresh. It changes nothing: WordPress
 	 * may call it more than once for a request.
+	 *
+	 * Core does some work before this runs: a body sent as `application/json` that is not JSON is
+	 * answered 400 without reaching it, and an oversized body is parsed before the 413 here. Neither
+	 * depends on the secret or writes anything.
 	 *
 	 * @param WP_REST_Request $request Request.
 	 * @return true|WP_Error
@@ -112,8 +119,8 @@ final class DemoReceiverController {
 		}
 
 		$duplicate = false !== get_transient( $seen_event );
-		set_transient( $seen_delivery, 1, self::MEMORY );
-		set_transient( $seen_event, 1, self::MEMORY );
+		set_transient( $seen_delivery, 1, self::DELIVERY_MEMORY );
+		set_transient( $seen_event, 1, self::EVENT_MEMORY );
 
 		return $duplicate
 			? new WP_REST_Response(

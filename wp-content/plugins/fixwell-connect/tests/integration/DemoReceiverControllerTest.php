@@ -203,6 +203,56 @@ final class DemoReceiverControllerTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * The third attempt is due six minutes after the first, and cron can be later still.
+	 */
+	public function test_an_accepted_event_is_remembered_for_a_day(): void {
+		global $wpdb;
+		$this->assertSame( 202, $this->receive( $this->body(), $this->headers( $this->body() ) )->get_status() );
+
+		// Fifteen minutes later, for the signature and for what the database remembers.
+		$this->clock->advance( 900 );
+		$wpdb->query( "UPDATE {$wpdb->options} SET option_value = option_value - 900 WHERE option_name LIKE '\\_transient\\_timeout\\_fixwell\\_replay\\_%'" );
+		wp_cache_flush();
+
+		$retry = $this->receive( $this->body(), $this->headers( $this->body(), 0, 'bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee' ) );
+		$this->assertSame( 200, $retry->get_status() );
+		$this->assertTrue( $retry->get_data()['duplicate'] );
+		$left = (int) get_option( '_transient_timeout_fixwell_replay_e_' . md5( self::ID ) ) - time();
+		$this->assertGreaterThan( DAY_IN_SECONDS - 60, $left );
+	}
+
+	/**
+	 * Every option and transient row.
+	 *
+	 * @return array<int, array<string, string>>
+	 */
+	private function options_rows(): array {
+		global $wpdb;
+
+		return $wpdb->get_results( "SELECT option_name, option_value FROM {$wpdb->options} ORDER BY option_name", ARRAY_A );
+	}
+
+	/**
+	 * WordPress answers this before the signature is looked at; it must give nothing away.
+	 */
+	public function test_an_unsigned_malformed_body_is_refused_and_writes_nothing(): void {
+		global $wpdb;
+		$headers = array( 'Content-Type' => 'application/json' );
+		rest_get_server();
+		$before = $this->options_rows();
+
+		$with = $this->receive( '{"id":', $headers );
+		$this->configure( self::URL, null );
+		$without = $this->receive( '{"id":', $headers );
+
+		$this->assertGreaterThanOrEqual( 400, $with->get_status() );
+		$this->assertLessThan( 500, $with->get_status() );
+		$this->assertSame( $with->get_status(), $without->get_status() );
+		$this->assertSame( $with->get_data(), $without->get_data() );
+		$this->assertSame( $before, $this->options_rows() );
+	}
+
+	/**
 	 * Refuses a signed body without an event id.
 	 *
 	 * @param string $body Body.

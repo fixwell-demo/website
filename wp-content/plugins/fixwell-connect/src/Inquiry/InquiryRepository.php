@@ -150,6 +150,46 @@ final class InquiryRepository {
 	}
 
 	/**
+	 * Records that a delivery attempt is being made. False when that attempt, or a later one, was
+	 * made already, or the event was delivered: cron can fire the same event twice, also at once.
+	 *
+	 * @param int $id      Inquiry.
+	 * @param int $attempt Attempt, from 1.
+	 */
+	public function claim_attempt( int $id, int $attempt ): bool {
+		global $wpdb;
+
+		// Lock names are shared by the whole database server.
+		$lock = 'fixwell_delivery_' . md5( DB_NAME . $wpdb->prefix . $id );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $lock, 2 ) ) ) {
+			return false;
+		}
+		try {
+			// Another process may have written since this one read the meta.
+			wp_cache_delete( $id, 'post_meta' );
+			if ( '' !== $this->meta( $id, 'delivered' ) || (int) $this->meta( $id, 'attempts' ) >= $attempt ) {
+				return false;
+			}
+			update_post_meta( $id, InquiryPostType::META_PREFIX . 'attempts', $attempt );
+
+			return true;
+		} finally {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+		}
+	}
+
+	/**
+	 * Records that the receiver accepted the event.
+	 *
+	 * @param int $id Inquiry.
+	 */
+	public function mark_delivered( int $id ): void {
+		update_post_meta( $id, InquiryPostType::META_PREFIX . 'delivered', '1' );
+	}
+
+	/**
 	 * One stored field.
 	 *
 	 * @param int    $id    Inquiry.

@@ -91,13 +91,18 @@ final class Dispatcher {
 	}
 
 	/**
-	 * One request, its run, and the next attempt when it failed.
+	 * One request, its run, and the next attempt when it failed. Each attempt is made once, and
+	 * none after a success.
 	 *
 	 * @param int     $inquiry_id Stored inquiry.
 	 * @param Inquiry $inquiry    The inquiry.
 	 * @param int     $attempt    1 to 3.
 	 */
 	private function attempt( int $inquiry_id, Inquiry $inquiry, int $attempt ): void {
+		if ( ! $this->repository->claim_attempt( $inquiry_id, $attempt ) ) {
+			return;
+		}
+
 		$line  = mb_substr( Mask::inquiry_line( $inquiry ), 0, self::LINE_LENGTH, 'UTF-8' );
 		$input = sprintf( '%s → inquiry.created, attempt %d/%d', $line, $attempt, self::ATTEMPTS );
 
@@ -105,7 +110,11 @@ final class Dispatcher {
 		$signer = $this->config->signer();
 		$body   = $this->repository->event_body( $inquiry_id );
 		if ( null === $url || null === $signer || null === $body ) {
-			$reason = null === $url ? 'no receiver configured' : 'no secret configured';
+			$reason = match ( true ) {
+				null === $url    => 'no receiver configured',
+				null === $signer => 'no secret configured',
+				default          => 'no stored event',
+			};
 			$this->log->add( $input, 'skipped: ' . $reason, 0, false, $this->clock->now() );
 			return;
 		}
@@ -139,6 +148,9 @@ final class Dispatcher {
 			? $this->transport_error( $response )
 			: trim( $status . ' ' . get_status_header_desc( $status ) );
 
+		if ( $ok ) {
+			$this->repository->mark_delivered( $inquiry_id );
+		}
 		$this->log->add( $input, $output, $duration, $ok, $this->clock->now() );
 
 		if ( ! $ok && isset( self::DELAYS[ $attempt ] ) ) {
