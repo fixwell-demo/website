@@ -11,7 +11,7 @@ namespace Fixwell\Connect\Security;
 
 /**
  * Keeps the submission counters in transients, so they outlast a restart. Reading and writing are
- * two steps: submissions that arrive at the same instant can pass a limit by their number.
+ * two steps: the caller holds a lock around them (see SubmissionHandler).
  */
 final class TransientCounterStore implements CounterStore {
 
@@ -21,6 +21,14 @@ final class TransientCounterStore implements CounterStore {
 	 * @param string $key Key.
 	 */
 	public function get( string $key ): int {
+		// Another request may have counted since this one last read the value. With a persistent
+		// object cache the transient is shared there, and deleting it would lose the count.
+		if ( ! wp_using_ext_object_cache() ) {
+			wp_cache_delete( '_transient_' . $key, 'options' );
+			wp_cache_delete( '_transient_timeout_' . $key, 'options' );
+			wp_cache_delete( 'notoptions', 'options' );
+		}
+
 		return (int) get_transient( $key );
 	}
 

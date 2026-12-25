@@ -9,7 +9,10 @@ declare(strict_types=1);
 
 namespace Fixwell\Connect\Tests\Integration;
 
+use Fixwell\Connect\Form\SubmissionHandler;
+use Fixwell\Connect\Security\TransientCounterStore;
 use RuntimeException;
+use wpdb;
 
 /**
  * What a submission does, step by step.
@@ -268,6 +271,71 @@ final class SubmissionHandlerTest extends IntegrationTestCase {
 
 		$this->assertSame( 'site_limit', $this->result_of( $this->submit( $this->post(), 'POST', '192.0.2.11' ) ) );
 		$this->assertCount( 1, $this->stored() );
+	}
+
+	/**
+	 * Parallel posts cannot all pass the check before any is counted.
+	 */
+	public function test_checking_and_counting_happen_under_a_lock(): void {
+		global $wpdb;
+		$lock  = SubmissionHandler::lock_name();
+		$log   = array();
+		$watch = static function ( string $query ) use ( &$log ): string {
+			if ( preg_match( '/(GET_LOCK|RELEASE_LOCK)\(.*fixwell_submit_/', $query, $match ) ) {
+				$log[] = $match[1];
+			} elseif ( preg_match( '/(SELECT|INSERT|UPDATE).*_transient_fixwell_rl_/s', $query, $match ) ) {
+				$log[] = $match[1];
+			}
+
+			return $query;
+		};
+		add_filter( 'query', $watch );
+		$this->assertSame( 'sent', $this->result_of( $this->submit( $this->post() ) ) );
+		remove_filter( 'query', $watch );
+
+		$taken    = array_search( 'GET_LOCK', $log, true );
+		$released = array_search( 'RELEASE_LOCK', $log, true );
+		$this->assertNotFalse( $taken );
+		$this->assertNotFalse( $released );
+		$inside = array_slice( $log, $taken + 1, $released - $taken - 1 );
+		// Read again under the lock, not taken from the request's cache, and then written.
+		$this->assertContains( 'SELECT', $inside );
+		$this->assertContains( 'INSERT', $inside );
+		$this->assertNotContains( 'INSERT', array_slice( $log, $released ) );
+		$this->assertSame( '1', $wpdb->get_var( $wpdb->prepare( 'SELECT IS_FREE_LOCK(%s)', $lock ) ), 'released' );
+	}
+
+	/**
+	 * Without the lock nothing is accepted, because it could not be counted.
+	 */
+	public function test_a_held_lock_is_an_error_that_stores_nothing(): void {
+		$other = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+		$lock  = SubmissionHandler::lock_name();
+		$this->assertSame( '1', $other->get_var( $other->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) ) );
+
+		try {
+			$url = $this->submit( $this->post() );
+		} finally {
+			$other->get_var( $other->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+		}
+
+		$this->assertSame( 'error', $this->result_of( $url ) );
+		$this->assert_nothing_happened();
+	}
+
+	/**
+	 * A count written by another request is seen, although this one read the counter before.
+	 */
+	public function test_the_counter_is_not_read_from_the_requests_cache(): void {
+		global $wpdb;
+		$store = new TransientCounterStore();
+		$this->assertSame( 1, $store->increment( 'fixwell_rl_s_test', 60 ) );
+		$this->assertSame( 1, $store->get( 'fixwell_rl_s_test' ) );
+
+		// Behind the back of the cache, as another process does.
+		$wpdb->update( $wpdb->options, array( 'option_value' => '7' ), array( 'option_name' => '_transient_fixwell_rl_s_test' ) );
+
+		$this->assertSame( 7, $store->get( 'fixwell_rl_s_test' ) );
 	}
 
 	/**

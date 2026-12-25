@@ -152,6 +152,45 @@ final class RateLimiterTest extends TestCase {
 	}
 
 	/**
+	 * One subscriber holds a whole /64 and can change the rest at will.
+	 */
+	public function test_ipv6_addresses_are_keyed_on_their_64_prefix(): void {
+		$key = RateLimiter::client_key( '2001:db8:1:2::1', 'test-salt' );
+
+		$this->assertSame( $key, RateLimiter::client_key( '2001:db8:1:2:ffff:ffff:ffff:ffff', 'test-salt' ) );
+		$this->assertSame( $key, RateLimiter::client_key( '2001:0DB8:0001:0002:0:0:0:9', 'test-salt' ) );
+		$this->assertNotSame( $key, RateLimiter::client_key( '2001:db8:1:3::1', 'test-salt' ) );
+	}
+
+	/**
+	 * IPv4 keeps the whole address, also when it arrives written as IPv6.
+	 */
+	public function test_ipv4_is_keyed_on_the_whole_address_however_it_is_written(): void {
+		$key = RateLimiter::client_key( '203.0.113.7', 'test-salt' );
+
+		$this->assertSame( hash_hmac( 'sha256', '203.0.113.7', 'test-salt' ), $key );
+		$this->assertSame( $key, RateLimiter::client_key( '::ffff:203.0.113.7', 'test-salt' ) );
+		$this->assertNotSame( $key, RateLimiter::client_key( '::ffff:203.0.113.8', 'test-salt' ) );
+	}
+
+	/**
+	 * Whatever the server hands over gives a key.
+	 *
+	 * @param string $address Address.
+	 * @dataProvider unusable_addresses
+	 */
+	public function test_an_unusable_address_still_gives_a_key( string $address ): void {
+		$this->assertMatchesRegularExpression( '/^[0-9a-f]{64}$/', RateLimiter::client_key( $address, 'test-salt' ) );
+	}
+
+	/**
+	 * Not addresses.
+	 */
+	public static function unusable_addresses(): array {
+		return array( array( '' ), array( 'unknown' ), array( '::::' ), array( 'fe80::1%eth0' ), array( "\x00\xff" ), array( '999.999.999.999' ) );
+	}
+
+	/**
 	 * A salt is needed.
 	 */
 	public function test_client_key_refuses_an_empty_salt(): void {

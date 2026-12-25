@@ -25,6 +25,9 @@ final class SubmissionHandler {
 	/** Seconds after which a rendered form has expired. */
 	private const MAX_AGE = 7200;
 
+	/** Seconds to wait for another submission to be counted. */
+	private const LOCK_WAIT = 2;
+
 	/**
 	 * Takes its collaborators.
 	 *
@@ -41,6 +44,16 @@ final class SubmissionHandler {
 		private readonly Dispatcher $dispatcher,
 		private readonly Clock $clock
 	) {}
+
+	/**
+	 * Name of the database lock held while a submission is counted; lock names are shared by the
+	 * whole database server.
+	 */
+	public static function lock_name(): string {
+		global $wpdb;
+
+		return 'fixwell_submit_' . md5( DB_NAME . $wpdb->prefix );
+	}
 
 	/**
 	 * Handles one request and returns the address to redirect to.
@@ -96,7 +109,10 @@ final class SubmissionHandler {
 			return $this->back( $back, 'invalid', array( 'fixwell_form' => $token ) );
 		}
 
-		$this->limiter->hit( $client );
+		$counted = $this->count( $client );
+		if ( RateLimiter::OK !== $counted ) {
+			return $this->back( $back, $counted );
+		}
 		try {
 			$id = $this->repository->save( $result->inquiry() );
 		} catch ( RuntimeException $exception ) {
@@ -105,6 +121,33 @@ final class SubmissionHandler {
 		$this->dispatcher->dispatch( $id );
 
 		return $this->back( $back, 'sent' );
+	}
+
+	/**
+	 * Checks the limits again and counts the submission as one step, so that posts arriving at the
+	 * same moment cannot all pass. Without the lock nothing is accepted.
+	 *
+	 * @param string $client Client key.
+	 * @return string RateLimiter::OK when counted, otherwise the result to show.
+	 */
+	private function count( string $client ): string {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', self::lock_name(), self::LOCK_WAIT ) ) ) {
+			return 'error';
+		}
+		try {
+			$allowed = $this->limiter->check( $client );
+			if ( RateLimiter::OK === $allowed ) {
+				$this->limiter->hit( $client );
+			}
+
+			return $allowed;
+		} finally {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', self::lock_name() ) );
+		}
 	}
 
 	/**

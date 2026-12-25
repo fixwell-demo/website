@@ -45,7 +45,7 @@ final class RateLimiter {
 	) {}
 
 	/**
-	 * A stable key for a client that does not reveal its address.
+	 * A stable key for a client that does not reveal its address. An IPv6 client is its /64.
 	 *
 	 * @param string $remote_address Client address.
 	 * @param string $salt           Secret of the installation.
@@ -60,7 +60,27 @@ final class RateLimiter {
 			throw new InvalidArgumentException( 'The salt is empty.' );
 		}
 
-		return hash_hmac( 'sha256', $remote_address, $salt );
+		return hash_hmac( 'sha256', self::network( $remote_address ), $salt );
+	}
+
+	/**
+	 * What counts as one client. A subscriber holds a whole IPv6 /64 and can change the rest at
+	 * will, so only the prefix is used. An IPv4 address written as IPv6 is that IPv4 address.
+	 * Anything else is taken as it is.
+	 *
+	 * @param string $address Client address.
+	 */
+	private static function network( string $address ): string {
+		if ( false === filter_var( $address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6 ) ) {
+			return $address;
+		}
+
+		$bytes = (string) inet_pton( $address );
+		if ( str_starts_with( $bytes, str_repeat( "\0", 10 ) . "\xff\xff" ) ) {
+			return (string) inet_ntop( substr( $bytes, 12 ) );
+		}
+
+		return inet_ntop( substr( $bytes, 0, 8 ) . str_repeat( "\0", 8 ) ) . '/64';
 	}
 
 	/**
