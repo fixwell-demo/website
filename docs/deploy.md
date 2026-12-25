@@ -42,11 +42,20 @@ database cannot be read to decide that, the start stops and nothing is changed.
 
 The same background step then runs the scheduled tasks. WordPress's own scheduler is off on the
 server (`DISABLE_WP_CRON`): it starts from a page view with a request to the site's public address,
-which the container cannot rely on. Instead the `website` container runs
-`wp cron event run --due-now` every 60 seconds, so a retry of a delivery is made within about a
-minute of being due, also when nobody visits. It logs one line when it starts and one for each run
-that fails; a failed run does not stop the site. The `reset` service has no runner: what it
-schedules is picked up by the `website` container's.
+which the container cannot rely on. Instead the `website` container runs `wp fixwell deliver` and
+`wp cron event run --due-now` every 60 seconds, each with a limit of 300 seconds. It logs one line
+when it starts and one for each run that fails or times out; a failed run does not stop the site.
+The `reset` service has no runner: what it leaves to be sent is picked up by the `website`
+container's.
+
+What is still to be sent is kept with each inquiry: the attempts made, when the next one is due, and
+whether it was delivered. `wp fixwell deliver` makes every attempt that is due, up to 20 inquiries a
+run, so a retry is made within about a minute of being due, also when nobody visits. An attempt that
+is cut off, for example by a deploy, is made up for by the next one, so a receiver can get an event
+more than once, with the same id. An inquiry stored while no receiver or secret was configured is
+marked as skipped and stays so when they are added; only later inquiries are sent. Where the
+server's runner is not used, one recurring WordPress event (`fixwell_connect_sweep`) does the same
+from WordPress's own scheduler.
 
 Only one provisioning run works on the database at a time. The `website` start and the `reset`
 service take the same lock, a file in the `uploads` volume, before they look at the site. A run that
@@ -67,7 +76,8 @@ The web server (`deploy/apache.conf`):
 
 - takes the visitor's address from Cloudflare's `CF-Connecting-IP` header, which the reverse proxy
   passes through, and believes it whenever the direct peer is on a private network, which is the
-  reverse proxy. The contact form's limits per visitor depend on it. That is safe because the server
+  reverse proxy. The contact form's limits per visitor depend on it. Another container on the shared
+  network is such a peer too and could forge the header. From outside it is safe because the server
   accepts ports 80 and 443 only from Cloudflare's address ranges and Cloudflare sets the header
   itself. If the origin were ever reachable directly, a client could choose its own address; the
   limit for the whole site would still hold
@@ -150,8 +160,8 @@ same secret; it takes effect at the next deploy.
 
 With the built-in receiver, the first delivery attempt is made inside the form request against the
 same web server, so each submission briefly needs two of its ten workers. If ten or more valid
-submissions arrive at the same moment, the first attempts time out after 3 seconds and are delivered
-by the retries.
+submissions arrive at the same moment, first attempts may time out after 3 seconds; those inquiries
+are delivered by `wp fixwell deliver` within about a minute of their retry being due.
 
 To read the administrator's login and password: `sudo grep '^WP_ADMIN_' /opt/fixwell/website/.env`.
 
