@@ -84,7 +84,7 @@ services:
 
   # Stands in for the automation project: verifies the signed webhook and keeps what it accepted.
   mock-receiver:
-    image: node:22.24.0-alpine3.25
+    image: node:26.15.1-alpine3.25
     command: ["node", "/app/server.mjs"]
     user: node
     environment:
