@@ -11,7 +11,9 @@ namespace Fixwell\Connect\Tests\Integration;
 
 use Fixwell\Connect\Inquiry\Inquiry;
 use Fixwell\Connect\Webhook\Signer;
+use RuntimeException;
 use WP_Error;
+use wpdb;
 
 /**
  * The request that leaves the site, its retries and its runs.
@@ -317,5 +319,164 @@ final class DispatcherTest extends IntegrationTestCase {
 		$run = $this->plugin->run_log()->all()[0];
 		$this->assertSame( 500, mb_strlen( $run['input'] ) );
 		$this->assertSame( 500, mb_strlen( $run['output'] ) );
+	}
+
+	/**
+	 * A request during which the PHP process dies.
+	 *
+	 * @param callable $send Makes the attempt.
+	 */
+	private function die_during( callable $send ): void {
+		$die = static function (): void {
+			throw new RuntimeException( 'process died' );
+		};
+		add_filter( 'pre_http_request', $die, 20 );
+		try {
+			$send();
+			$this->fail( 'No request was made.' );
+		} catch ( RuntimeException $died ) {
+			$this->assertSame( 'process died', $died->getMessage() );
+		} finally {
+			remove_filter( 'pre_http_request', $die, 20 );
+		}
+	}
+
+	/**
+	 * What cron does: the event is removed, then the retry it stands for runs.
+	 *
+	 * @param int $id      Id.
+	 * @param int $attempt Attempt.
+	 */
+	private function cron_runs( int $id, int $attempt ): void {
+		$at = wp_next_scheduled( 'fixwell_connect_retry', array( $id, $attempt ) );
+		$this->assertNotFalse( $at, "attempt $attempt is scheduled" );
+		wp_unschedule_event( $at, 'fixwell_connect_retry', array( $id, $attempt ) );
+		$this->clock->set( gmdate( 'c', $at ) );
+		// Not the hook: the loaded plugin answers it with the real clock.
+		$this->plugin->dispatcher()->retry( $id, $attempt );
+	}
+
+	/**
+	 * A process that dies during a request leaves the next attempt behind.
+	 */
+	public function test_an_interrupted_attempt_is_followed_by_the_next_one(): void {
+		$id = $this->save();
+		$this->die_during( fn() => $this->plugin->dispatcher()->dispatch( $id ) );
+		$this->assertSame( 60, $this->scheduled( $id, 2 ) );
+
+		$this->die_during( fn() => $this->cron_runs( $id, 2 ) );
+		$this->assertSame( 300, $this->scheduled( $id, 3 ) );
+
+		$this->cron_runs( $id, 3 );
+
+		$this->assertCount( 3, $this->requests );
+		$this->assertCount( 1, array_unique( array_column( array_column( $this->requests, 'args' ), 'body' ) ) );
+		$run = $this->plugin->run_log()->all()[0];
+		$this->assertStringEndsWith( 'attempt 3/3', $run['input'] );
+		$this->assertSame( 'ok', $run['result'] );
+	}
+
+	/**
+	 * The next attempt exists before the request leaves, and a success removes it.
+	 */
+	public function test_the_next_attempt_is_scheduled_before_the_request_and_removed_by_a_success(): void {
+		$id     = $this->save();
+		$during = array();
+		$watch  = function ( $pre ) use ( $id, &$during ) {
+			$during[] = array( $this->scheduled( $id, 2 ), $this->scheduled( $id, 3 ) );
+
+			return $pre;
+		};
+		add_filter( 'pre_http_request', $watch, 20 );
+
+		$this->answer = 500;
+		$this->plugin->dispatcher()->dispatch( $id );
+		$this->answer = 202;
+		$this->cron_runs( $id, 2 );
+
+		$this->assertSame( array( array( 60, null ), array( null, 300 ) ), $during );
+		$this->assertNull( $this->scheduled( $id, 2 ) );
+		$this->assertNull( $this->scheduled( $id, 3 ) );
+
+		$first = $this->save();
+		$this->plugin->dispatcher()->dispatch( $first );
+		$this->assertNull( $this->scheduled( $first, 2 ) );
+	}
+
+	/**
+	 * Attempt 3 has no successor.
+	 */
+	public function test_the_third_attempt_schedules_nothing(): void {
+		$this->answer = 500;
+		$id           = $this->dispatch();
+		$this->cron_runs( $id, 2 );
+		$this->cron_runs( $id, 3 );
+
+		foreach ( array( 1, 2, 3, 4 ) as $attempt ) {
+			$this->assertNull( $this->scheduled( $id, $attempt ) );
+		}
+		$this->assertCount( 3, $this->requests );
+	}
+
+	/**
+	 * Holds the delivery lock of an inquiry in another connection while something runs.
+	 *
+	 * @param int      $id   Inquiry.
+	 * @param callable $work Runs meanwhile.
+	 */
+	private function while_locked( int $id, callable $work ): void {
+		global $wpdb;
+		$other = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+		$lock  = 'fixwell_delivery_' . md5( DB_NAME . $wpdb->prefix . $id );
+		$this->assertSame( '1', $other->get_var( $other->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) ) );
+		try {
+			$work();
+		} finally {
+			$other->get_var( $other->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+		}
+	}
+
+	/**
+	 * An attempt that cannot be claimed in time is made later, under its own number.
+	 *
+	 * @param int $attempt 1 to 3.
+	 * @dataProvider attempts
+	 */
+	public function test_an_attempt_that_cannot_get_the_lock_is_recorded_and_made_later( int $attempt ): void {
+		$this->answer = 500;
+		$id           = $this->save();
+		if ( $attempt > 1 ) {
+			$this->plugin->dispatcher()->dispatch( $id );
+		}
+		if ( $attempt > 2 ) {
+			$this->cron_runs( $id, 2 );
+		}
+		$sent = count( $this->requests );
+
+		$this->while_locked(
+			$id,
+			fn() => 1 === $attempt ? $this->plugin->dispatcher()->dispatch( $id ) : $this->cron_runs( $id, $attempt )
+		);
+
+		$this->assertCount( $sent, $this->requests );
+		$run = $this->plugin->run_log()->all()[0];
+		$this->assertSame( 'skipped: busy', $run['output'] );
+		$this->assertSame( 'error', $run['result'] );
+		$this->assertStringEndsWith( "attempt $attempt/3", $run['input'] );
+		$this->assertSame( 60, $this->scheduled( $id, $attempt ) );
+
+		$this->answer = 202;
+		$this->cron_runs( $id, $attempt );
+
+		$this->assertCount( $sent + 1, $this->requests );
+		$this->assertSame( 'ok', $this->plugin->run_log()->all()[0]['result'] );
+		$this->assertStringEndsWith( "attempt $attempt/3", $this->plugin->run_log()->all()[0]['input'] );
+	}
+
+	/**
+	 * Every attempt.
+	 */
+	public static function attempts(): array {
+		return array( array( 1 ), array( 2 ), array( 3 ) );
 	}
 }

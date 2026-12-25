@@ -18,7 +18,8 @@ use Fixwell\Connect\Support\Mask;
 use WP_Error;
 
 /**
- * Sends the event of an inquiry, signed, and tries again twice. Every attempt is a run.
+ * Sends the event of an inquiry, signed, and tries again twice. Every attempt is a run. The next
+ * attempt is scheduled before a request leaves, so that a process that dies during it loses nothing.
  */
 final class Dispatcher {
 
@@ -81,30 +82,37 @@ final class Dispatcher {
 	 * A later attempt, run by cron. Does nothing when the inquiry is gone.
 	 *
 	 * @param int $inquiry_id Stored inquiry.
-	 * @param int $attempt    2 or 3.
+	 * @param int $attempt    2 or 3; 1 when the first one could not be made at once.
 	 */
 	public function retry( int $inquiry_id, int $attempt ): void {
 		$inquiry = $this->repository->find( $inquiry_id );
-		if ( null !== $inquiry && $attempt > 1 && $attempt <= self::ATTEMPTS ) {
+		if ( null !== $inquiry && $attempt >= 1 && $attempt <= self::ATTEMPTS ) {
 			$this->attempt( $inquiry_id, $inquiry, $attempt );
 		}
 	}
 
 	/**
-	 * One request, its run, and the next attempt when it failed. Each attempt is made once, and
-	 * none after a success.
+	 * One request and its run. Each attempt is made once, and none after a success.
 	 *
 	 * @param int     $inquiry_id Stored inquiry.
 	 * @param Inquiry $inquiry    The inquiry.
 	 * @param int     $attempt    1 to 3.
 	 */
 	private function attempt( int $inquiry_id, Inquiry $inquiry, int $attempt ): void {
-		if ( ! $this->repository->claim_attempt( $inquiry_id, $attempt ) ) {
+		$claim = $this->repository->claim_attempt( $inquiry_id, $attempt );
+		if ( InquiryRepository::SPENT === $claim ) {
 			return;
 		}
 
 		$line  = mb_substr( Mask::inquiry_line( $inquiry ), 0, self::LINE_LENGTH, 'UTF-8' );
 		$input = sprintf( '%s → inquiry.created, attempt %d/%d', $line, $attempt, self::ATTEMPTS );
+
+		if ( InquiryRepository::BUSY === $claim ) {
+			// The same attempt, not the next one: this one was not made.
+			$this->schedule( $this->clock->now()->getTimestamp() + self::DELAYS[1], $inquiry_id, $attempt );
+			$this->log->add( $input, 'skipped: busy', 0, false, $this->clock->now() );
+			return;
+		}
 
 		$url    = $this->config->webhook_url();
 		$signer = $this->config->signer();
@@ -120,8 +128,12 @@ final class Dispatcher {
 		}
 
 		$timestamp = $this->clock->now()->getTimestamp();
-		$started   = hrtime( true );
-		$response  = ( $this->http )(
+		// Before the request: should this process die during it, this is what tries again.
+		if ( isset( self::DELAYS[ $attempt ] ) ) {
+			$this->schedule( $timestamp + self::DELAYS[ $attempt ], $inquiry_id, $attempt + 1 );
+		}
+		$started  = hrtime( true );
+		$response = ( $this->http )(
 			$url,
 			array(
 				'headers'     => array(
@@ -139,7 +151,7 @@ final class Dispatcher {
 				'user-agent'  => 'Fixwell-Connect/' . FIXWELL_CONNECT_VERSION,
 			)
 		);
-		$duration  = (int) round( ( hrtime( true ) - $started ) / 1e6 );
+		$duration = (int) round( ( hrtime( true ) - $started ) / 1e6 );
 
 		$status = is_wp_error( $response ) ? 0 : (int) wp_remote_retrieve_response_code( $response );
 		$ok     = $status >= 200 && $status < 300;
@@ -150,12 +162,20 @@ final class Dispatcher {
 
 		if ( $ok ) {
 			$this->repository->mark_delivered( $inquiry_id );
+			wp_clear_scheduled_hook( self::HOOK, array( $inquiry_id, $attempt + 1 ) );
 		}
 		$this->log->add( $input, $output, $duration, $ok, $this->clock->now() );
+	}
 
-		if ( ! $ok && isset( self::DELAYS[ $attempt ] ) ) {
-			wp_schedule_single_event( $timestamp + self::DELAYS[ $attempt ], self::HOOK, array( $inquiry_id, $attempt + 1 ) );
-		}
+	/**
+	 * Has cron make an attempt.
+	 *
+	 * @param int $at         Unix seconds.
+	 * @param int $inquiry_id Stored inquiry.
+	 * @param int $attempt    1 to 3.
+	 */
+	private function schedule( int $at, int $inquiry_id, int $attempt ): void {
+		wp_schedule_single_event( $at, self::HOOK, array( $inquiry_id, $attempt ) );
 	}
 
 	/**

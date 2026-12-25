@@ -17,6 +17,11 @@ use RuntimeException;
  */
 final class InquiryRepository {
 
+	/** What claim_attempt() answers: go on; never make this attempt; try again later. */
+	public const CLAIMED = 'claimed';
+	public const SPENT   = 'spent';
+	public const BUSY    = 'busy';
+
 	private const STATUSES = array( 'private', 'publish', 'draft', 'pending', 'future', 'trash' );
 
 	/**
@@ -150,30 +155,32 @@ final class InquiryRepository {
 	}
 
 	/**
-	 * Records that a delivery attempt is being made. False when that attempt, or a later one, was
+	 * Records that a delivery attempt is being made. SPENT when that attempt, or a later one, was
 	 * made already, or the event was delivered: cron can fire the same event twice, also at once.
+	 * BUSY when another process held the lock too long to tell.
 	 *
 	 * @param int $id      Inquiry.
 	 * @param int $attempt Attempt, from 1.
+	 * @return string self::CLAIMED, self::SPENT or self::BUSY.
 	 */
-	public function claim_attempt( int $id, int $attempt ): bool {
+	public function claim_attempt( int $id, int $attempt ): string {
 		global $wpdb;
 
 		// Lock names are shared by the whole database server.
 		$lock = 'fixwell_delivery_' . md5( DB_NAME . $wpdb->prefix . $id );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $lock, 2 ) ) ) {
-			return false;
+			return self::BUSY;
 		}
 		try {
 			// Another process may have written since this one read the meta.
 			wp_cache_delete( $id, 'post_meta' );
 			if ( '' !== $this->meta( $id, 'delivered' ) || (int) $this->meta( $id, 'attempts' ) >= $attempt ) {
-				return false;
+				return self::SPENT;
 			}
 			update_post_meta( $id, InquiryPostType::META_PREFIX . 'attempts', $attempt );
 
-			return true;
+			return self::CLAIMED;
 		} finally {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
