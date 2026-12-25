@@ -78,6 +78,34 @@ refute() { # description, command...
 status_of() { curl --silent --output /dev/null --max-time 30 --write-out '%{http_code}' "$@" || true; }
 value_of() { sed -n "s/^$1=//p" "$env_file"; }
 health_of() { docker inspect --format '{{.State.Health.Status}}' "$1" 2>/dev/null || echo gone; }
+wait_until() { # command...
+    local deadline=$((SECONDS + 60))
+    until "$@" >/dev/null 2>&1; do
+        ((SECONDS < deadline)) || return 1
+        sleep 1
+    done
+}
+runs_json() { curl --silent --fail --max-time 30 "$site/wp-json/fixwell/v1/runs"; }
+# "<count> <result> …" of the public run log, e.g. "3 ok ok ok".
+run_results() { runs_json | jq -r '[(.runs | length), .runs[].result] | map(tostring) | join(" ")'; }
+runs_are() { [[ "$(run_results)" == "$1" ]]; }
+# Fills and sends the contact form as a browser would; prints where it is redirected to.
+submit_inquiry() { # phone, message
+    local page
+    page="$(curl --silent --fail --max-time 30 "$site/contact/")" || return 1
+    hidden() { sed -n "s/.*name=\"$1\" value=\"\([^\"]*\)\".*/\1/p" <<<"$page" | head -n 1; }
+    # What arrives sooner than a person could fill the form is dropped.
+    sleep 3
+    curl --silent --output /dev/null --max-time 30 --write-out '%{redirect_url}' \
+        --data-urlencode action=fixwell_inquiry \
+        --data-urlencode "fixwell_nonce=$(hidden fixwell_nonce)" \
+        --data-urlencode "fixwell_rendered=$(hidden fixwell_rendered)" \
+        --data-urlencode "page_url=$(hidden page_url)" \
+        --data-urlencode 'name=Ines D.' --data-urlencode 'email=ines@example.com' \
+        --data-urlencode "phone=$1" --data-urlencode service=plumbing \
+        --data-urlencode "message=$2" --data-urlencode consent=yes \
+        "$site/wp-admin/admin-post.php"
+}
 wait_healthy() { # container
     local deadline=$((SECONDS + 90))
     until [[ "$(health_of "$1")" == healthy ]]; do
@@ -114,7 +142,7 @@ diagnose() { # compose function
 write_secrets() {
     local name
     for name in WORDPRESS_DB_PASSWORD WP_ADMIN_PASSWORD \
-        WORDPRESS_{AUTH,SECURE_AUTH,LOGGED_IN,NONCE}_{KEY,SALT}; do
+        WORDPRESS_{AUTH,SECURE_AUTH,LOGGED_IN,NONCE}_{KEY,SALT} FIXWELL_WEBHOOK_SECRET; do
         value_of "$name"
     done >"$tmp/secrets"
 }
@@ -160,6 +188,13 @@ rule 'website has exactly the six labels' '.services.website.labels == {
 rule 'no other service has labels' '[.services.db, .services.reset | select(has("labels"))] == []'
 rule 'reset runs only with its profile' '.services.reset.profiles == ["reset"]'
 rule 'the database gets no env_file' '.services.db | has("env_file") | not'
+rule 'events go to the built-in receiver unless .env names another' \
+    '.services.website.environment.FIXWELL_WEBHOOK_URL == "http://127.0.0.1:8080/wp-json/fixwell/v1/demo-receiver"
+    and .services.reset.environment.FIXWELL_WEBHOOK_URL == "http://website:8080/wp-json/fixwell/v1/demo-receiver"'
+rule 'the webhook secret is not in the file' \
+    '[.services[].environment // {} | keys[] | select(. == "FIXWELL_WEBHOOK_SECRET")] == []'
+rule 'the server raises no submission limit' \
+    '[.services[].environment // {} | keys[] | select(startswith("FIXWELL_LIMIT_"))] == []'
 rule 'volumes are db and uploads' '.volumes | keys == ["db", "uploads"]'
 rule 'networks are the external edge and internal' \
     '(.networks | keys == ["edge", "internal"]) and .networks.edge.external == true and (.networks.internal.external != true)'
@@ -183,6 +218,11 @@ assert 'image: no .env, .git, tests or unused page files' docker run --rm --netw
     found="$(find /var/www /opt -name ".env*" -o -name .git -o -name "*.test.sh" -o -name "*.spec.ts" \
         -o -path "*/provision/content/pages/home.html" -o -path "*/provision/content/pages/services.html" \
         -o -path "*/provision/content/pages/about.html" -o -path "*/provision/content/pages/contact.html")" && [[ -z "$found" ]]'
+# shellcheck disable=SC2016 # expanded inside the container
+assert 'image: the plugin has its autoloader, and no tests or PHPUnit' docker run --rm --network none --entrypoint bash "$image" -c '
+    plugin=/var/www/html/wp-content/plugins/fixwell-connect
+    [[ -f "$plugin/vendor/autoload.php" && ! -e "$plugin/tests" && ! -e "$plugin/phpunit.xml.dist" ]] &&
+        found="$(find /var/www /opt -iname "*phpunit*")" && [[ -z "$found" ]]'
 
 # --- first start on an empty database ---
 bin/make-env.sh --production "$env_file" >/dev/null
@@ -241,6 +281,28 @@ foreign="$(grep -oE '(https?:)?(\\/\\/|//)[A-Za-z0-9.-]+(:[0-9]+)?' <<<"$home" |
     grep -vxE '(https?:)?//localhost:8090|http://www\.w3\.org|https://api\.w\.org' | sort -u | paste -sd ' ' -)" || true
 check 'http: the home page refers to no other host' '' "$foreign"
 
+# --- the plugin ---
+# The inquiries are seeded in the background, once the site serves.
+assert 'runs: three demo deliveries through the built-in receiver' wait_until runs_are '3 ok ok ok'
+assert 'runs: the start says that it seeded' wait_until bash -c \
+    'grep -q "entrypoint: demo seed: Success: Three inquiries stored" <<<"$1"' _ "$(dc logs website 2>&1)"
+runs="$(runs_json)" || runs=''
+assert 'runs: the shape the hub reads' jq -e '.skill == "wordpress-external-integration" and keys == ["runs", "skill"]
+    and all(.runs[]; keys == ["at", "duration_ms", "input", "output", "result"])' <<<"$runs"
+assert 'runs: readable from the hub' grep -qi '^access-control-allow-origin: https://fixwelldemo.com' \
+    <<<"$(curl --silent --head --request GET --header 'Origin: https://elsewhere.example' "$site/wp-json/fixwell/v1/runs" | tr -d '\r')"
+printf '%s\n' "$runs" >"$tmp/runs"
+refute 'runs: no secret' grep -qFf "$tmp/secrets" "$tmp/runs"
+refute 'runs: no unmasked seed value' grep -qE \
+    'Ines D\.|Marlon T\.|Petra V\.|(ines|marlon|petra)@|555-01(42|77)|NB1 4QF|NB3 9LD|dripping|sockets|washing machine' "$tmp/runs"
+check 'receiver: an unsigned event is refused' 401 \
+    "$(status_of --header 'Content-Type: application/json' --data '{}' "$site/wp-json/fixwell/v1/demo-receiver")"
+location="$(submit_inquiry 555-0199 'Sent by the image test.')" || location=''
+assert 'form: a submission is accepted' grep -q 'fixwell_inquiry=sent' <<<"$location"
+check 'form: it is delivered' '4 ok ok ok ok' "$(run_results)"
+assert 'form: the new run is that submission' jq -e '.runs[0].input | contains("phone=***99")' <<<"$(runs_json)"
+check 'form: it is stored' 4 "$(wp post list --post_type=fixwell_inquiry --post_status=any --format=count)"
+
 # --- the containers ---
 # shellcheck disable=SC2016 # expanded inside the container
 process_facts='cat /proc/[0-9]*/status 2>/dev/null | awk "/^(Uid|CapEff|NoNewPrivs):/ { print \$1 \$2 }" | sort -u | paste -sd " " -'
@@ -271,7 +333,9 @@ installed() { # kind, slug to leave out
         sort | paste -sd ';' -
 }
 check 'versions: core' "$(awk '!/^[[:space:]]*#/ && NF { print $1; exit }' provision/core.txt)" "$(wp core version)"
-check 'versions: plugins are exactly the manifest' "$(manifest provision/plugins.txt)" "$(installed plugin '')"
+# The project's own plugin is in the repository, like the child theme, and not in the manifest.
+check 'versions: plugins are exactly the manifest' "$(manifest provision/plugins.txt)" "$(installed plugin fixwell-connect)"
+assert 'fixwell-connect is active' wp plugin is-active fixwell-connect
 check 'versions: themes are exactly the manifest' "$(manifest provision/themes.txt)" "$(installed theme fixwell)"
 check 'fixwell is the active theme' fixwell "$(wp theme list --status=active --field=name)"
 check 'home address is the one of this stack' "$site" "$(wp option get home)"
@@ -484,6 +548,8 @@ assert 'reset: the site is healthy' wait_healthy "$web"
 check 'reset: / answers 200' 200 "$(status_of "$site/")"
 assert 'reset: / shows the demo notice' home_has_notice
 administrator_is_configured reset
+assert 'reset: it seeded the demo inquiries' grep -q 'Three inquiries stored' <<<"$output"
+check 'reset: the demo runs are there again, delivered by the website' '3 ok ok ok' "$(run_results)"
 
 # A step fails in the middle of a reset: the cleanup of uploads, and the first provisioning run.
 injected() { # shell functions that stand in for commands of reset.sh
@@ -511,13 +577,6 @@ assert 'reset: the next reset restores the site' wait_healthy "$web"
 
 # --- one provisioning run at a time ---
 lock=/var/www/html/wp-content/uploads/.fixwell-provision.lock
-wait_until() { # command...
-    local deadline=$((SECONDS + 60))
-    until "$@" >/dev/null 2>&1; do
-        ((SECONDS < deadline)) || return 1
-        sleep 1
-    done
-}
 slugs() { wp post list --post_type=page,post --post_status=any --field=post_name | sort | paste -sd ' ' -; }
 seeded_slugs="$(slugs)"
 seeded_count="$(count_posts)"
@@ -529,6 +588,7 @@ seeded_once() { # description
         check "$1: the $menu menu has five items" 5 "$(wp menu item list "$menu" --format=count)"
     done
     check "$1: nothing seeded twice" "$seeded_count" "$(count_posts)"
+    check "$1: three demo inquiries" 3 "$(wp post list --post_type=fixwell_inquiry --post_status=any --format=count)"
     administrator_is_configured "$1"
 }
 assert 'lock: the file is still there after the resets' in_site test -f "$lock"
@@ -623,7 +683,8 @@ done
 check 'lock: the resets kept the same file' "$inode" "$(in_site stat -c %i "$lock" 2>/dev/null)"
 
 # --- the browser suite against the image ---
-if WP_HOME="$site" npx playwright test; then
+# Without a mock receiver: the suite reads the public run log instead.
+if env -u MOCK_RECEIVER_URL WP_HOME="$site" npx playwright test; then
     ok 'browser: the Playwright suite passes'
 else
     fail 'browser: the Playwright suite passes'
@@ -665,6 +726,19 @@ else
 fi
 check 'empty env: / answers 200 once filled' 200 "$(status_of "$site/")"
 logs_are_clean 'logs of the filled stack' "$(dc_neg logs 2>&1)"
+dc_neg --profile '*' down -v --remove-orphans >/dev/null 2>&1
+
+# --- no webhook secret: the site runs, nothing is sent ---
+grep -v '^FIXWELL_WEBHOOK_SECRET=' "$env_file" >"$tmp/neg/.env"
+if dc_neg up -d --wait --wait-timeout 240 >/dev/null 2>&1; then
+    ok 'no secret: healthy'
+else
+    fail 'no secret: healthy'
+    diagnose dc_neg
+fi
+assert 'no secret: the demo inquiries are recorded' wait_until runs_are '3 error error error'
+check 'no secret: every run says why' 'skipped: no secret configured' \
+    "$(runs_json | jq -r '[.runs[].output] | unique | join("; ")')"
 dc_neg --profile '*' down -v --remove-orphans >/dev/null 2>&1
 
 # --- the database: an interrupted first initialisation ---
@@ -736,6 +810,45 @@ check 'https: signing in leads to the https dashboard' '302 https://site.fixwell
 check 'https: the authentication cookie is set' yes "$(fact auth-cookie)"
 check 'https: every cookie is Secure' 0 "$(fact insecure-cookies)"
 assert 'https: a plain request is sent to https' grep -qE '^30[12] https://site\.fixwelldemo\.com/wp-login\.php' <<<"$(fact plain)"
+
+# --- the visitor's address, behind the proxy ---
+# Asked from a container on edge, where the reverse proxy is. No limit is raised in this stack: five
+# submissions an hour per address.
+# shellcheck disable=SC2016 # expanded inside the container
+client="$(docker run --rm --network edge --entrypoint bash "$image" -c '
+    base="http://$1:8080"
+    ask() { curl --silent --max-time 30 --header "Host: site.fixwelldemo.com" --header "X-Forwarded-Proto: https" "$@"; }
+    page="$(ask "$base/contact/")"
+    hidden() { sed -n "s/.*name=\"$1\" value=\"\([^\"]*\)\".*/\1/p" <<<"$page" | head -n 1; }
+    sleep 3
+    send() { # address the proxy would report
+        ask --output /dev/null --write-out "%{redirect_url}" --header "CF-Connecting-IP: $1" \
+            --data-urlencode action=fixwell_inquiry \
+            --data-urlencode "fixwell_nonce=$(hidden fixwell_nonce)" \
+            --data-urlencode "fixwell_rendered=$(hidden fixwell_rendered)" \
+            --data-urlencode "name=Ines D." --data-urlencode "email=ines@example.com" \
+            --data-urlencode service=plumbing --data-urlencode "message=Sent by the image test." \
+            --data-urlencode consent=yes "$base/wp-admin/admin-post.php" |
+            grep -o "fixwell_inquiry=[a-z_]*" | cut -d= -f2
+    }
+    for attempt in 1 2 3 4 5 6; do echo "first$attempt=$(send 203.0.113.7)"; done
+    echo "other=$(send 203.0.113.8)"
+    ask --output /dev/null --header "CF-Connecting-IP: 203.0.113.9" "$base/?probe=proxied"
+    ask --output /dev/null --header "X-Forwarded-For: 203.0.113.50" "$base/?probe=direct"
+    echo "peer=$(hostname -i)"
+    echo "runs=$(ask "$base/wp-json/fixwell/v1/runs")"
+' _ "$project-https-website-1")" || client=''
+said() { sed -n "s/^$1=//p" <<<"$client"; }
+check 'client address: five submissions from one address are accepted' 'sent sent sent sent sent' \
+    "$(said 'first[1-5]' | paste -sd ' ' -)"
+check 'client address: the sixth reaches the limit' client_limit "$(said first6)"
+check 'client address: another address is not held back' sent "$(said other)"
+access="$(dc_https logs --no-log-prefix website 2>/dev/null)"
+assert 'client address: the header of the proxy is what PHP sees' grep -qE '^203\.0\.113\.9 .*probe=proxied' <<<"$access"
+assert 'client address: without it, the peer; X-Forwarded-For counts for nothing' \
+    grep -qE "^$(said peer | sed 's/\./\\./g') .*probe=direct" <<<"$access"
+assert 'https: every delivery reached the built-in receiver' jq -e \
+    '(.runs | length) == 9 and all(.runs[]; .result == "ok")' <<<"$(said runs)"
 logs_are_clean 'logs of the https stack' "$(dc_https logs 2>&1)"
 
 if ((failures > 0)); then

@@ -5,7 +5,8 @@
 //   GET    /received  the last accepted events, and the requests failed on purpose
 //   DELETE /received  forget all of them
 //   POST   /mode      {"fail": N, "match": "text"}: answer 500 to the next N events (with `match`,
-//                     only to those whose body holds that text), so that retries can be tried
+//                     only to those whose body holds that text), so that retries can be tried. Each
+//                     `match` has its own count, so tests that run at once leave each other alone
 //   GET    /healthz
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -32,7 +33,8 @@ const KEPT_HEADERS = [
 
 let events = [];
 let refused = [];
-let failures = { left: 0, match: '' };
+// Events still to be failed, by the text their body must hold ('' is any).
+const failures = new Map();
 const seen = new Set();
 
 // The bytes of the request body, or null when there are more than `MAX_BYTES`.
@@ -78,8 +80,9 @@ function hook(request, body) {
   const headers = Object.fromEntries(
     KEPT_HEADERS.map((name) => [name, request.headers[name] ?? null]),
   );
-  if (failures.left > 0 && body.includes(failures.match)) {
-    failures.left -= 1;
+  const match = [...failures.keys()].find((text) => failures.get(text) > 0 && body.includes(text));
+  if (match !== undefined) {
+    failures.set(match, failures.get(match) - 1);
     refused = [...refused, { headers, event }].slice(-KEPT);
     return [500, { error: 'failing on purpose' }];
   }
@@ -101,7 +104,7 @@ function mode(body) {
   if (!Number.isInteger(fail) || fail < 0 || fail > 100 || typeof match !== 'string') {
     return [400, { error: 'expected {"fail": N}' }];
   }
-  failures = { left: fail, match };
+  failures.set(match, fail);
   return [200, { fail }];
 }
 
@@ -118,6 +121,7 @@ async function answer(request) {
       events = [];
       refused = [];
       seen.clear();
+      failures.clear();
       return [200, { events, refused }];
     case 'GET /healthz':
       return [200, { ok: true }];

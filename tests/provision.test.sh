@@ -55,6 +55,12 @@ $fact = static function ( $key, $value ) {
 
 $fact( 'core_version', get_bloginfo( 'version' ) );
 
+$inquiries = get_posts( array( 'post_type' => 'fixwell_inquiry', 'post_status' => 'any', 'numberposts' => -1, 'fields' => 'ids' ) );
+$fact( 'inquiry_count', count( $inquiries ) );
+$runs = (array) get_option( 'fixwell_connect_runs', array() );
+$fact( 'run_count', count( $runs ) );
+$fact( 'run_results', implode( ' ', array_column( $runs, 'result' ) ) );
+
 foreach ( get_plugins() as $file => $data ) {
     $slug = '.' === dirname( $file ) ? basename( $file, '.php' ) : dirname( $file );
     $fact( "plugin.$slug.version", $data['Version'] );
@@ -172,6 +178,11 @@ PHP
 facts=''
 fact() { sed -n "s/^$1=//p" <<<"$facts"; }
 
+# The mock receiver of the development stack, which stands in for the automation project.
+mock_port="$(sed -n 's/^MOCK_RECEIVER_PORT=//p' .env)"
+mock="http://127.0.0.1:${mock_port:-8081}"
+accepted_events() { curl --silent --fail --max-time 10 "$mock/received" | jq '.events | length'; }
+
 if wp core is-installed >/dev/null 2>&1; then ok 'WordPress is installed'; else fail 'WordPress is installed'; fi
 
 facts="$(collect)" || fail 'site facts can be read'
@@ -189,6 +200,10 @@ for kind in plugin theme; do
     done <"provision/${kind}s.txt"
 done
 check 'fixwell is the active theme' fixwell "$(fact stylesheet)"
+check 'fixwell-connect is active' active "$(fact plugin.fixwell-connect.status)"
+for command in seed reset; do
+    if wp cli has-command "fixwell demo $command" >/dev/null 2>&1; then ok "wp fixwell demo $command exists"; else fail "wp fixwell demo $command exists"; fi
+done
 check 'its parent is hello-elementor' hello-elementor "$(fact template)"
 style_version="$(sed -n 's/^Version: *//p' wp-content/themes/fixwell/style.css 2>/dev/null)" || style_version=''
 check 'fixwell version is the one in style.css' "${style_version:-missing}" "$(fact theme.fixwell.version)"
@@ -290,8 +305,9 @@ modified() {
 modified_before="$(modified)"
 # post_modified has a resolution of one second.
 sleep 1
-counts() { printf 'pages=%s posts=%s menu_items=%s/%s users=%s' "$(fact page_count)" "$(fact post_count)" "$(fact menu.primary.items)" "$(fact menu.footer.items)" "$(fact user_count)"; }
+counts() { printf 'pages=%s posts=%s menu_items=%s/%s users=%s inquiries=%s runs=%s' "$(fact page_count)" "$(fact post_count)" "$(fact menu.primary.items)" "$(fact menu.footer.items)" "$(fact user_count)" "$(fact inquiry_count)" "$(fact run_count)"; }
 before="$(counts)"
+events_before="$(accepted_events)" || events_before=''
 run provision
 exits_zero 'second run exits 0'
 facts="$(collect)" || fail 'site facts can be read after the second run'
@@ -300,11 +316,19 @@ if [[ -n "$(fact page_count)" ]]; then check 'second run creates nothing' "$befo
 if [[ "$output" == *'elementor: 0 changes'* ]]; then ok 'second run changes nothing in Elementor'; else fail 'second run changes nothing in Elementor'; printf '%s\n' "$output"; fi
 if [[ -n "$(fact elementor.home.modified)" ]]; then check 'second run does not save the pages again' "$modified_before" "$(modified)"; else fail 'second run does not save the pages again'; fi
 check 'second run adds no library template' 4 "$(fact library_count)"
+check 'second run sends nothing' "${events_before:-missing}" "$(accepted_events)"
 
 # First shared repair run: the damages that need the network (plugin, theme and core reinstall),
 # and the ones that would clash with the second run: a deleted hash (the page is saved again,
 # while a stale hash asserts the same page is not) and a trashed library template (restored
 # here, then duplicated there). No summary is drifted here, so only the re-apply can save home.
+
+# Emptied, so that the repair run has to seed the demo data again.
+if wp fixwell demo reset --yes >/dev/null && curl --silent --fail --max-time 10 --request DELETE "$mock/received" >/dev/null; then
+    ok 'the demo data and the mock receiver are emptied'
+else
+    fail 'the demo data and the mock receiver are emptied'
+fi
 
 # A page without its hash is applied again.
 home_modified="$(fact elementor.home.modified)"
@@ -369,6 +393,45 @@ check 'drifted plugin is still active' active "$(fact plugin.elementor.status)"
 check 'drifted parent theme is back to the pinned version' "$parent_pin" "$(fact theme.hello-elementor.version)"
 check 'fixwell is still the active theme' fixwell "$(fact stylesheet)"
 check 'core is back to the pinned version' "${core_pin:-missing}" "$(wp core version)"
+
+# The demo data that run seeded, and what the public sees of it.
+check 'three demo inquiries are stored' 3 "$(fact inquiry_count)"
+check 'the run log has three ok runs' 'ok ok ok' "$(fact run_results)"
+received="$(curl --silent --fail --max-time 10 "$mock/received")" || received=''
+# The receiver accepts nothing that is not signed with the shared secret.
+check 'the mock receiver accepted three signed events' '3 0' "$(jq -r '[
+    ([.events[] | select(.event.type == "inquiry.created"
+        and (.headers["x-fixwell-signature"] | test("^sha256=[0-9a-f]{64}$")))] | length),
+    (.refused | length)] | join(" ")' <<<"$received")"
+runs_json="$(curl --silent --fail --max-time 30 "$home_url/wp-json/fixwell/v1/runs")" || runs_json=''
+if jq -e '.skill == "wordpress-external-integration" and keys == ["runs", "skill"] and (.runs | length == 3) and
+    all(.runs[]; keys == ["at", "duration_ms", "input", "output", "result"] and .result == "ok")' \
+    <<<"$runs_json" >/dev/null; then
+    ok 'GET /wp-json/fixwell/v1/runs answers in the hub shape'
+else
+    fail 'GET /wp-json/fixwell/v1/runs answers in the hub shape'
+fi
+unmasked=''
+for value in 'Ines D.' 'Marlon T.' 'Petra V.' ines@ marlon@ petra@ 555-0142 555-0177 'NB1 4QF' 'NB3 9LD' \
+    dripping sockets 'washing machine'; do
+    [[ "$runs_json" != *"$value"* ]] || unmasked+="[$value]"
+done
+check 'the runs show no name, address, phone number or message' '' "$unmasked"
+
+contact="$(curl --silent --fail --max-time 30 "$home_url/contact/")" || contact=''
+for part in 'class="fx-form"' 'name="fixwell_nonce"' \
+    for=\"fixwell-{name,email,phone,service,preferred_date,postcode,message,consent}\"; do
+    if [[ "$contact" == *"$part"* ]]; then ok "contact page holds $part"; else fail "contact page holds $part"; fi
+done
+# Elementor caches what it renders; the form's token must not be cached, or every form would expire.
+render_token() { grep -o 'name="fixwell_rendered" value="[^"]*"' <<<"$1"; }
+sleep 1
+again="$(curl --silent --fail --max-time 30 "$home_url/contact/")" || again=''
+if [[ -n "$(render_token "$contact")" && -n "$(render_token "$again")" && "$(render_token "$contact")" != "$(render_token "$again")" ]]; then
+    ok 'every view of the contact page renders the form anew'
+else
+    fail 'every view of the contact page renders the form anew'
+fi
 
 # An invalid template stops provisioning. The broken copy lives in the container only.
 # shellcheck disable=SC2016 # the container's shell expands these
