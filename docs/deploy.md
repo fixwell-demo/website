@@ -66,9 +66,11 @@ initialisation that is neither logged nor kept. Before MariaDB starts, its entry
 The web server (`deploy/apache.conf`):
 
 - takes the visitor's address from Cloudflare's `CF-Connecting-IP` header, which the reverse proxy
-  passes through, and believes it only from a peer on a private network. The contact form's limit per
-  visitor depends on it. Another container on the shared network could forge the header; the limit
-  for the whole site still holds then
+  passes through, and believes it whenever the direct peer is on a private network, which is the
+  reverse proxy. The contact form's limits per visitor depend on it. That is safe because the server
+  accepts ports 80 and 443 only from Cloudflare's address ranges and Cloudflare sets the header
+  itself. If the origin were ever reachable directly, a client could choose its own address; the
+  limit for the whole site would still hold
 - refuses `xmlrpc.php`, `wp-admin/install.php` and `wp-admin/setup-config.php`
 - refuses PHP, PHTML and PHAR files under `wp-content/uploads`
 - refuses `readme`, `license` and `changelog` files, and dot-files
@@ -146,6 +148,11 @@ signature as a real receiver would and keeps nothing but what it needs to recogn
 to another system, add `FIXWELL_WEBHOOK_URL=https://…` to the `.env` file and give that system the
 same secret; it takes effect at the next deploy.
 
+With the built-in receiver, the first delivery attempt is made inside the form request against the
+same web server, so each submission briefly needs two of its ten workers. If ten or more valid
+submissions arrive at the same moment, the first attempts time out after 3 seconds and are delivered
+by the retries.
+
 To read the administrator's login and password: `sudo grep '^WP_ADMIN_' /opt/fixwell/website/.env`.
 
 A changed value takes effect at the next deploy, and the administrator's password and email are
@@ -192,7 +199,7 @@ a small server's core is likely to be slower. The deploy waits 180 seconds.
 `make test-image` builds the image, starts the production Compose file as the project
 `website-deploy` on `http://localhost:8090`, checks it and removes it with its data. Further
 `website-deploy-*` projects check an unfilled `.env`, an interrupted database initialisation and the
-https settings. It takes about twelve minutes and needs Docker with Compose, GNU Make, Node 22+,
+https settings. It takes about thirteen minutes and needs Docker with Compose, GNU Make, Node 22+,
 `jq`, `curl`, `openssl`, a free port 8090, and the test dependencies (`make deps`).
 
 ## If a deploy fails
