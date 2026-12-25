@@ -11,6 +11,7 @@ x-wp-db-env: &wp-db-env
   # Development only: repeated test runs must not reach the form's limits.
   FIXWELL_LIMIT_PER_CLIENT_PER_HOUR: "10000"
   FIXWELL_LIMIT_PER_SITE_PER_DAY: "100000"
+  FIXWELL_LIMIT_REFUSED_PER_CLIENT_PER_HOUR: "10000"
 
 x-wp-volumes: &wp-volumes
   - wp_data:/var/www/html

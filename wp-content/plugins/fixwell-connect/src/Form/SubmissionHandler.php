@@ -33,6 +33,7 @@ final class SubmissionHandler {
 	 *
 	 * @param ContactForm       $form       The form.
 	 * @param RateLimiter       $limiter    Limits.
+	 * @param RateLimiter       $refusals   Limit of refused submissions.
 	 * @param InquiryRepository $repository Storage.
 	 * @param Dispatcher        $dispatcher Delivery.
 	 * @param Clock             $clock      Time.
@@ -40,6 +41,7 @@ final class SubmissionHandler {
 	public function __construct(
 		private readonly ContactForm $form,
 		private readonly RateLimiter $limiter,
+		private readonly RateLimiter $refusals,
 		private readonly InquiryRepository $repository,
 		private readonly Dispatcher $dispatcher,
 		private readonly Clock $clock
@@ -79,16 +81,15 @@ final class SubmissionHandler {
 		if ( '' !== ( $post[ ContactForm::HONEYPOT_FIELD ] ?? '' ) || null === $age || $age < ContactForm::MIN_AGE ) {
 			return $this->back( $back, 'sent' );
 		}
+		$client = RateLimiter::client_key( $remote_address, wp_salt( 'nonce' ) );
 		// A person with an old tab must learn that nothing was sent, and keep what they wrote.
 		if ( $age > self::MAX_AGE ) {
 			$raw             = wp_unslash( $post );
 			$raw['page_url'] = $page ?? '';
-			$token           = $this->form->remember( $raw, array( ContactForm::EXPIRED => 'expired' ) );
 
-			return $this->back( $back, 'error', array( 'fixwell_form' => $token ) );
+			return $this->refuse( $back, $client, 'error', $raw, array( ContactForm::EXPIRED => 'expired' ) );
 		}
 
-		$client  = RateLimiter::client_key( $remote_address, wp_salt( 'nonce' ) );
 		$allowed = $this->limiter->check( $client );
 		if ( RateLimiter::OK !== $allowed ) {
 			return $this->back( $back, $allowed );
@@ -104,12 +105,10 @@ final class SubmissionHandler {
 			$result          = $validator->validate( $raw );
 		}
 		if ( ! $result->is_valid() ) {
-			$token = $this->form->remember( $raw, $result->errors() );
-
-			return $this->back( $back, 'invalid', array( 'fixwell_form' => $token ) );
+			return $this->refuse( $back, $client, 'invalid', $raw, $result->errors() );
 		}
 
-		$counted = $this->count( $client );
+		$counted = $this->count( $this->limiter, $client );
 		if ( RateLimiter::OK !== $counted ) {
 			return $this->back( $back, $counted );
 		}
@@ -124,13 +123,33 @@ final class SubmissionHandler {
 	}
 
 	/**
+	 * Keeps what a refused submission held, so that the visitor can correct it. The places for that
+	 * are few and shared, so refusals are counted and a client over its limit gets none.
+	 *
+	 * @param string                $back   Page to go back to.
+	 * @param string                $client Client key.
+	 * @param string                $result Result to show.
+	 * @param array<mixed>          $raw    Submitted fields, unslashed.
+	 * @param array<string, string> $errors Field to error code.
+	 */
+	private function refuse( string $back, string $client, string $result, array $raw, array $errors ): string {
+		$counted = $this->count( $this->refusals, $client );
+		if ( RateLimiter::OK !== $counted ) {
+			return $this->back( $back, $counted );
+		}
+
+		return $this->back( $back, $result, array( 'fixwell_form' => $this->form->remember( $raw, $errors ) ) );
+	}
+
+	/**
 	 * Checks the limits again and counts the submission as one step, so that posts arriving at the
 	 * same moment cannot all pass. Without the lock nothing is accepted.
 	 *
-	 * @param string $client Client key.
+	 * @param RateLimiter $limiter What is counted.
+	 * @param string      $client  Client key.
 	 * @return string RateLimiter::OK when counted, otherwise the result to show.
 	 */
-	private function count( string $client ): string {
+	private function count( RateLimiter $limiter, string $client ): string {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
@@ -138,9 +157,9 @@ final class SubmissionHandler {
 			return 'error';
 		}
 		try {
-			$allowed = $this->limiter->check( $client );
+			$allowed = $limiter->check( $client );
 			if ( RateLimiter::OK === $allowed ) {
-				$this->limiter->hit( $client );
+				$limiter->hit( $client );
 			}
 
 			return $allowed;

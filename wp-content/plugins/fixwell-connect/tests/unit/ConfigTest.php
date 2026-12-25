@@ -17,7 +17,7 @@ use PHPUnit\Framework\TestCase;
  */
 final class ConfigTest extends TestCase {
 
-	private const NAMES = array( 'FIXWELL_LIMIT_PER_CLIENT_PER_HOUR', 'FIXWELL_LIMIT_PER_SITE_PER_DAY' );
+	private const NAMES = array( 'FIXWELL_LIMIT_PER_CLIENT_PER_HOUR', 'FIXWELL_LIMIT_PER_SITE_PER_DAY', 'FIXWELL_LIMIT_REFUSED_PER_CLIENT_PER_HOUR' );
 
 	/**
 	 * Tear down.
@@ -91,5 +91,18 @@ final class ConfigTest extends TestCase {
 			array( '010' ),
 			array( 'ten' ),
 		);
+	}
+
+	/**
+	 * The limit of refused submissions is read like the others.
+	 */
+	public function test_the_limit_of_refused_submissions_is_read(): void {
+		$this->assertNull( ( new Config() )->limit_refused_per_client() );
+
+		putenv( 'FIXWELL_LIMIT_REFUSED_PER_CLIENT_PER_HOUR=12' );
+		$this->assertSame( 12, ( new Config() )->limit_refused_per_client() );
+
+		putenv( 'FIXWELL_LIMIT_REFUSED_PER_CLIENT_PER_HOUR=0' );
+		$this->assertNull( ( new Config() )->limit_refused_per_client() );
 	}
 }

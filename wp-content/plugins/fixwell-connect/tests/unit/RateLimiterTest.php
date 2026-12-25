@@ -198,4 +198,21 @@ final class RateLimiterTest extends TestCase {
 
 		RateLimiter::client_key( '192.0.2.10', '' );
 	}
+
+	/**
+	 * A limiter with its own prefix counts for itself.
+	 */
+	public function test_limiters_with_different_prefixes_count_apart(): void {
+		$first  = new RateLimiter( $this->store, $this->clock, 1 );
+		$second = new RateLimiter( $this->store, $this->clock, 1, 10, 'fixwell_rl_x_' );
+
+		$first->hit( 'a' );
+
+		$this->assertSame( RateLimiter::CLIENT_LIMIT, $first->check( 'a' ) );
+		$this->assertSame( RateLimiter::OK, $second->check( 'a' ) );
+		$this->assertSame( array( 'fixwell_rl_c_a_2027061510', 'fixwell_rl_s_20270615' ), array_keys( $this->store->counts ) );
+
+		$second->hit( 'a' );
+		$this->assertSame( 1, $this->store->counts['fixwell_rl_x_c_a_2027061510'] );
+	}
 }

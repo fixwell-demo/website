@@ -212,9 +212,12 @@ final class Plugin {
 	 * Submissions.
 	 */
 	public function submission_handler(): SubmissionHandler {
-		$limiter = new RateLimiter( new TransientCounterStore(), $this->clock, $this->limit_per_client(), $this->limit_per_site() );
+		$store   = new TransientCounterStore();
+		$limiter = new RateLimiter( $store, $this->clock, $this->limit_per_client(), $this->limit_per_site() );
+		// No limit for the site: refusals must not use up what other visitors may send.
+		$refusals = new RateLimiter( $store, $this->clock, $this->limit_refused_per_client(), PHP_INT_MAX, 'fixwell_rl_bad_' );
 
-		return new SubmissionHandler( $this->contact_form(), $limiter, $this->repository(), $this->dispatcher(), $this->clock );
+		return new SubmissionHandler( $this->contact_form(), $limiter, $refusals, $this->repository(), $this->dispatcher(), $this->clock );
 	}
 
 	/**
@@ -260,6 +263,13 @@ final class Plugin {
 	 */
 	private function limit_per_client(): int {
 		return (int) apply_filters( 'fixwell_connect_limit_per_client', $this->config->limit_per_client() ?? RateLimiter::PER_CLIENT_PER_HOUR );
+	}
+
+	/**
+	 * Refused submissions one visitor may make in an hour.
+	 */
+	private function limit_refused_per_client(): int {
+		return (int) apply_filters( 'fixwell_connect_limit_refused_per_client', $this->config->limit_refused_per_client() ?? RateLimiter::REFUSED_PER_CLIENT_PER_HOUR );
 	}
 
 	/**

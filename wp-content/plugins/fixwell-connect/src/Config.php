@@ -34,6 +34,13 @@ final class Config {
 	}
 
 	/**
+	 * Refused submissions one visitor may make in an hour, when the environment says so. For tests.
+	 */
+	public function limit_refused_per_client(): ?int {
+		return $this->limit( 'FIXWELL_LIMIT_REFUSED_PER_CLIENT_PER_HOUR' );
+	}
+
+	/**
 	 * Receiver address, or null when there is none that is http or https.
 	 */
 	public function webhook_url(): ?string {

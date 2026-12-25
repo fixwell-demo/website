@@ -18,6 +18,7 @@ putenv( 'FIXWELL_WEBHOOK_URL' );
 putenv( 'FIXWELL_WEBHOOK_SECRET' );
 putenv( 'FIXWELL_LIMIT_PER_CLIENT_PER_HOUR' );
 putenv( 'FIXWELL_LIMIT_PER_SITE_PER_DAY' );
+putenv( 'FIXWELL_LIMIT_REFUSED_PER_CLIENT_PER_HOUR' );
 
 define( 'WP_TESTS_CONFIG_FILE_PATH', __DIR__ . '/wp-tests-config.php' );
 define( 'WP_TESTS_PHPUNIT_POLYFILLS_PATH', $fixwell_plugin . '/vendor/yoast/phpunit-polyfills' );

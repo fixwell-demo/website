@@ -76,6 +76,7 @@ abstract class IntegrationTestCase extends WP_UnitTestCase {
 		$this->configure( null, null );
 		putenv( 'FIXWELL_LIMIT_PER_CLIENT_PER_HOUR' );
 		putenv( 'FIXWELL_LIMIT_PER_SITE_PER_DAY' );
+		putenv( 'FIXWELL_LIMIT_REFUSED_PER_CLIENT_PER_HOUR' );
 		parent::tear_down();
 	}
 

@@ -26,6 +26,9 @@ final class RateLimiter {
 	public const PER_CLIENT_PER_HOUR = 5;
 	public const PER_SITE_PER_DAY    = 200;
 
+	/** Submissions one client may have refused in an hour; looser than what it may get accepted. */
+	public const REFUSED_PER_CLIENT_PER_HOUR = 30;
+
 	private const HOUR = 3600;
 	private const DAY  = 86400;
 
@@ -36,12 +39,14 @@ final class RateLimiter {
 	 * @param Clock        $clock               Time.
 	 * @param int          $per_client_per_hour Submissions one client may make in an hour.
 	 * @param int          $per_site_per_day    Submissions the site accepts in a day.
+	 * @param string       $prefix              Start of the counter keys; limiters that count different things differ in it.
 	 */
 	public function __construct(
 		private readonly CounterStore $store,
 		private readonly Clock $clock,
 		private readonly int $per_client_per_hour = self::PER_CLIENT_PER_HOUR,
-		private readonly int $per_site_per_day = self::PER_SITE_PER_DAY
+		private readonly int $per_site_per_day = self::PER_SITE_PER_DAY,
+		private readonly string $prefix = 'fixwell_rl_'
 	) {}
 
 	/**
@@ -113,14 +118,14 @@ final class RateLimiter {
 	 * @param string $client_key Client.
 	 */
 	private function client_counter( string $client_key ): string {
-		return 'fixwell_rl_c_' . $client_key . '_' . $this->window( 'YmdH' );
+		return $this->prefix . 'c_' . $client_key . '_' . $this->window( 'YmdH' );
 	}
 
 	/**
 	 * Counter of the site on the current day.
 	 */
 	private function site_counter(): string {
-		return 'fixwell_rl_s_' . $this->window( 'Ymd' );
+		return $this->prefix . 's_' . $this->window( 'Ymd' );
 	}
 
 	/**

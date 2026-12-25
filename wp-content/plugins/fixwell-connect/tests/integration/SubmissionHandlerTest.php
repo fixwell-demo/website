@@ -451,4 +451,101 @@ final class SubmissionHandlerTest extends IntegrationTestCase {
 			$this->assertSame( 'error', $this->result_of( $redirect->getMessage() ) );
 		}
 	}
+
+	/**
+	 * How often the feedback of a refused submission was written from now on.
+	 */
+	private function count_feedback_writes(): object {
+		$writes = (object) array( 'count' => 0 );
+		add_action(
+			'set_transient',
+			static function ( string $name ) use ( $writes ): void {
+				if ( str_starts_with( $name, 'fixwell_form_' ) ) {
+					++$writes->count;
+				}
+			}
+		);
+
+		return $writes;
+	}
+
+	/**
+	 * A submission that is refused for its fields.
+	 *
+	 * @param string $address Address.
+	 */
+	private function submit_invalid( string $address = '192.0.2.10' ): string {
+		return $this->submit( $this->post( array( 'email' => 'x' ) ), 'POST', $address );
+	}
+
+	/**
+	 * Empty posts in a loop must not push out what other visitors are correcting.
+	 */
+	public function test_the_31st_refused_submission_of_an_hour_is_not_remembered(): void {
+		$writes = $this->count_feedback_writes();
+		for ( $i = 0; $i < 30; $i++ ) {
+			$this->assertSame( 'invalid', $this->result_of( $this->submit_invalid() ) );
+		}
+		$this->assertSame( 30, $writes->count );
+
+		foreach ( array( $this->submit_invalid(), $this->submit( $this->post( array(), 7201 ) ) ) as $url ) {
+			$this->assertSame( 'client_limit', $this->result_of( $url ) );
+			$this->assertStringNotContainsString( 'fixwell_form', $url );
+		}
+		$this->assertSame( 30, $writes->count );
+		$this->assert_nothing_happened();
+
+		$this->assertSame( 'invalid', $this->result_of( $this->submit_invalid( '192.0.2.11' ) ) );
+		$this->assertSame( 31, $writes->count );
+	}
+
+	/**
+	 * Expired forms are refused submissions too.
+	 */
+	public function test_expired_forms_count_as_refused(): void {
+		putenv( 'FIXWELL_LIMIT_REFUSED_PER_CLIENT_PER_HOUR=2' );
+		$this->assertSame( 'error', $this->result_of( $this->submit( $this->post( array(), 7201 ) ) ) );
+		$this->assertSame( 'invalid', $this->result_of( $this->submit_invalid() ) );
+		$this->assertSame( 'client_limit', $this->result_of( $this->submit( $this->post( array(), 7201 ) ) ) );
+	}
+
+	/**
+	 * The two limits do not use each other up.
+	 */
+	public function test_refused_and_accepted_submissions_are_counted_apart(): void {
+		putenv( 'FIXWELL_LIMIT_PER_CLIENT_PER_HOUR=2' );
+		putenv( 'FIXWELL_LIMIT_REFUSED_PER_CLIENT_PER_HOUR=2' );
+
+		$this->submit_invalid();
+		$this->submit_invalid();
+		$this->assertSame( 'client_limit', $this->result_of( $this->submit_invalid() ) );
+		$this->assertSame( 'sent', $this->result_of( $this->submit( $this->post() ) ) );
+		$this->assertSame( 'sent', $this->result_of( $this->submit( $this->post() ) ) );
+		$this->assertCount( 2, $this->stored() );
+
+		$other = '192.0.2.11';
+		$this->assertSame( 'sent', $this->result_of( $this->submit( $this->post(), 'POST', $other ) ) );
+		$this->assertSame( 'sent', $this->result_of( $this->submit( $this->post(), 'POST', $other ) ) );
+		// Both accepted submissions used; a refused one is still remembered.
+		$this->assertSame( 'error', $this->result_of( $this->submit( $this->post( array(), 7201 ), 'POST', $other ) ) );
+	}
+
+	/**
+	 * Without the lock a refused submission is not counted, so it is not remembered either.
+	 */
+	public function test_a_refused_submission_that_cannot_be_counted_is_not_remembered(): void {
+		$writes = $this->count_feedback_writes();
+		$other  = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+		$lock   = SubmissionHandler::lock_name();
+		$this->assertSame( '1', $other->get_var( $other->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) ) );
+
+		try {
+			$url = $this->submit_invalid();
+		} finally {
+			$other->get_var( $other->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+		}
+
+		$this->assertSame( 'error', $this->result_of( $url ) );
+		$this->assertSame( 0, $writes->count );
+	}
 }
