@@ -34,7 +34,7 @@ final class SubmissionHandlerTest extends IntegrationTestCase {
 	public function test_success_stores_sends_and_redirects_to_the_page(): void {
 		$url = $this->submit( $this->post() );
 
-		$this->assertSame( home_url( '/?page_id=7&fixwell_inquiry=sent' ) . '#fixwell-form', $url );
+		$this->assertSame( home_url( '/?page_id=7&fixwell_inquiry=sent' ) . '#fixwell-result', $url );
 		$this->assertCount( 1, $this->stored() );
 		$this->assertCount( 1, $this->requests );
 		$this->assertCount( 1, $this->plugin->run_log()->all() );
@@ -152,9 +152,9 @@ final class SubmissionHandlerTest extends IntegrationTestCase {
 	 */
 	public function test_a_bot_that_posts_twice_quickly_is_still_dropped(): void {
 		$post = $this->post( array(), 0 );
-		$this->assertSame( home_url( '/?page_id=7&fixwell_inquiry=sent' ) . '#fixwell-form', $this->submit( $post ) );
+		$this->assertSame( home_url( '/?page_id=7&fixwell_inquiry=sent' ) . '#fixwell-result', $this->submit( $post ) );
 		$this->clock->advance( 1 );
-		$this->assertSame( home_url( '/?page_id=7&fixwell_inquiry=sent' ) . '#fixwell-form', $this->submit( $post ) );
+		$this->assertSame( home_url( '/?page_id=7&fixwell_inquiry=sent' ) . '#fixwell-result', $this->submit( $post ) );
 		$this->assert_nothing_happened();
 	}
 
@@ -382,7 +382,7 @@ final class SubmissionHandlerTest extends IntegrationTestCase {
 	public function test_never_redirects_off_the_site_nor_stores_a_foreign_page( $page_url ): void {
 		$url = $this->submit( $this->post( array( 'page_url' => $page_url ) ) );
 
-		$this->assertSame( home_url( '/?fixwell_inquiry=sent' ) . '#fixwell-form', $url );
+		$this->assertSame( home_url( '/?fixwell_inquiry=sent' ) . '#fixwell-result', $url );
 		$this->assertNull( $this->plugin->repository()->find( $this->stored()[0] )->page_url );
 	}
 
@@ -425,7 +425,7 @@ final class SubmissionHandlerTest extends IntegrationTestCase {
 	public function test_only_the_path_of_the_page_is_kept_on_redirect(): void {
 		$url = $this->submit( $this->post( array( 'page_url' => home_url( '/contact/?next=//evil.example&fixwell_inquiry=x#y' ) ) ) );
 
-		$this->assertSame( home_url( '/contact/?fixwell_inquiry=sent' ) . '#fixwell-form', $url );
+		$this->assertSame( home_url( '/contact/?fixwell_inquiry=sent' ) . '#fixwell-result', $url );
 	}
 
 	/**

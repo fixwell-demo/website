@@ -11,6 +11,7 @@ namespace Fixwell\Connect\Tests\Integration;
 
 use Fixwell\Connect\Inquiry\Inquiry;
 use Fixwell\Connect\Settings\SettingsPage;
+use WP_REST_Request;
 use WPDieException;
 
 /**
@@ -168,7 +169,6 @@ final class AdminTest extends IntegrationTestCase {
 	 */
 	public function test_saving_needs_manage_options_and_the_notice_is_cleaned_and_capped(): void {
 		$this->plugin->settings_page()->register_settings();
-		$this->assertSame( 'manage_options', apply_filters( 'option_page_capability_fixwell_connect', 'manage_options' ) );
 		$this->assertArrayHasKey( SettingsPage::OPTION, get_registered_settings() );
 		$this->assertStringContainsString( 'real personal data', SettingsPage::notice() );
 
@@ -181,6 +181,71 @@ final class AdminTest extends IntegrationTestCase {
 
 		update_option( SettingsPage::OPTION, array( 'notice' => '   ' ) );
 		$this->assertStringContainsString( 'real personal data', SettingsPage::notice() );
+	}
+
+	/**
+	 * The options screen (options.php) saves a group only for a user with the group's capability, which is
+	 * `manage_options` unless filtered; the REST settings route does not know this setting.
+	 *
+	 * @param string $role    Role.
+	 * @param bool   $allowed Whether it may save.
+	 * @dataProvider savers
+	 */
+	public function test_who_may_save_the_setting( string $role, bool $allowed ): void {
+		global $new_allowed_options, $submenu;
+		require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		$this->plugin->settings_page()->register_settings();
+		$this->become( $role );
+		// The two steps options.php takes before it writes anything.
+		$this->assertContains( SettingsPage::OPTION, $new_allowed_options['fixwell_connect'] );
+		$capability = apply_filters( 'option_page_capability_fixwell_connect', 'manage_options' ); // phpcs:ignore
+		$this->assertSame( $allowed, current_user_can( $capability ) );
+
+		// The page that holds the form is in the menu only for the same users.
+		$submenu = array(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$this->plugin->settings_page()->add_page();
+		$this->assertSame( $allowed, in_array( 'fixwell-connect', array_column( $submenu['options-general.php'] ?? array(), 2 ), true ) );
+
+		$GLOBALS['wp_rest_server'] = null;
+		$request                   = new WP_REST_Request( 'POST', '/wp/v2/settings' );
+		$request->set_param( SettingsPage::OPTION, array( 'notice' => 'Changed over REST' ) );
+		rest_get_server()->dispatch( $request );
+		$GLOBALS['wp_rest_server'] = null;
+		$this->assertStringNotContainsString( 'Changed over REST', SettingsPage::notice() );
+	}
+
+	/**
+	 * Roles.
+	 */
+	public static function savers(): array {
+		return array(
+			'subscriber'    => array( 'subscriber', false ),
+			'editor'        => array( 'editor', false ),
+			'administrator' => array( 'administrator', true ),
+		);
+	}
+
+	/**
+	 * A test event that cannot be stored is a notice, not a crash.
+	 */
+	public function test_a_test_event_that_cannot_be_stored_is_reported(): void {
+		require_once ABSPATH . 'wp-admin/includes/template.php';
+		add_filter( 'wp_insert_post_empty_content', '__return_true' );
+		$this->become( 'administrator' );
+		$_REQUEST['_wpnonce'] = wp_create_nonce( 'fixwell_test_event' );
+
+		$target = $this->plugin->settings_page()->send_test_event();
+
+		$this->assertSame( admin_url( 'options-general.php?page=fixwell-connect&fixwell_test=failed' ), $target );
+		$this->assertSame( array(), $this->requests );
+
+		$_GET = array( 'fixwell_test' => 'failed' );
+		$html = $this->page();
+		$_GET = array();
+		$this->assertStringContainsString( 'notice-error', $html );
+		$this->assertStringContainsString( 'The test event could not be stored, so nothing was sent.', $html );
+		$this->assertStringNotContainsString( 'RuntimeException', $html );
+		$this->assertStringNotContainsString( 'handed to delivery', $html );
 	}
 
 	/**

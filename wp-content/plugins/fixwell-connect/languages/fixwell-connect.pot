@@ -8,7 +8,7 @@ msgstr ""
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2026-12-24T23:40:06+00:00\n"
+"POT-Creation-Date: 2026-12-25T00:26:20+00:00\n"
 "Project-Id-Version: Fixwell Connect 0.1.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/fixwell-connect\n"
 "X-Domain: fixwell-connect\n"
@@ -37,146 +37,137 @@ msgstr ""
 msgid "Leave this field empty"
 msgstr ""
 
-#: src/Form/ContactForm.php:166
-#: src/Form/ContactForm.php:390
+#: src/Form/ContactForm.php:188
+msgid "Send request"
+msgstr ""
+
+#: src/Form/ContactForm.php:205
+msgid "Thank you. Your request has been received."
+msgstr ""
+
+#: src/Form/ContactForm.php:206
+msgid "Your request was not sent. Please check the form and try again."
+msgstr ""
+
+#: src/Form/ContactForm.php:207
+msgid "The demo limit for your connection is reached. Please try again in an hour."
+msgstr ""
+
+#: src/Form/ContactForm.php:208
+msgid "The demo limit for today is reached. Please try again tomorrow."
+msgstr ""
+
+#: src/Form/ContactForm.php:209
+msgid "Your request could not be sent. Please reload the page and try again."
+msgstr ""
+
+#: src/Form/ContactForm.php:217
+msgid "Your form expired before it was sent. Please check it and send it again."
+msgstr ""
+
+#: src/Form/ContactForm.php:266
+msgid "Plumbing"
+msgstr ""
+
+#: src/Form/ContactForm.php:267
+msgid "Electrical"
+msgstr ""
+
+#: src/Form/ContactForm.php:268
+msgid "Cleaning"
+msgstr ""
+
+#: src/Form/ContactForm.php:269
+msgid "Appliance repair"
+msgstr ""
+
+#: src/Form/ContactForm.php:270
+msgid "Something else"
+msgstr ""
+
+#: src/Form/ContactForm.php:276
+msgid "Choose a service"
+msgstr ""
+
+#: src/Form/ContactForm.php:311
+#: src/Form/ContactForm.php:355
+msgid "(required)"
+msgstr ""
+
+#: src/Form/ContactForm.php:355
+msgid "(optional)"
+msgstr ""
+
+#: src/Form/ContactForm.php:391
+msgid "this field is required."
+msgstr ""
+
+#: src/Form/ContactForm.php:392
+msgid "this is too long."
+msgstr ""
+
+#: src/Form/ContactForm.php:393
+msgid "this value is not accepted."
+msgstr ""
+
+#: src/Form/ContactForm.php:394
+msgid "enter an e-mail address like name@example.com."
+msgstr ""
+
+#: src/Form/ContactForm.php:395
+msgid "enter a valid date."
+msgstr ""
+
+#: src/Form/ContactForm.php:396
+msgid "choose today or a later day."
+msgstr ""
+
+#: src/Form/ContactForm.php:397
+msgid "choose a day within a year from today."
+msgstr ""
+
+#. translators: 1: label of the form field, 2: what is wrong with it.
+#: src/Form/ContactForm.php:402
+#, php-format
+msgid "%1$s: %2$s"
+msgstr ""
+
+#: src/Form/ContactForm.php:416
 #: src/Inquiry/InquiryPostType.php:131
 msgid "Name"
 msgstr ""
 
-#: src/Form/ContactForm.php:167
-#: src/Form/ContactForm.php:391
+#: src/Form/ContactForm.php:417
 #: src/Inquiry/InquiryPostType.php:132
 msgid "E-mail"
 msgstr ""
 
-#: src/Form/ContactForm.php:168
-#: src/Form/ContactForm.php:392
+#: src/Form/ContactForm.php:418
 #: src/Inquiry/InquiryPostType.php:133
 msgid "Phone"
 msgstr ""
 
-#: src/Form/ContactForm.php:173
-#: src/Form/ContactForm.php:394
-#: src/Inquiry/InquiryPostType.php:135
-msgid "Preferred date"
-msgstr ""
-
-#: src/Form/ContactForm.php:183
-#: src/Form/ContactForm.php:395
-#: src/Inquiry/InquiryPostType.php:136
-msgid "Postcode"
-msgstr ""
-
-#: src/Form/ContactForm.php:187
-msgid "Send request"
-msgstr ""
-
-#: src/Form/ContactForm.php:204
-msgid "Thank you. Your request has been received."
-msgstr ""
-
-#: src/Form/ContactForm.php:205
-msgid "Your request was not sent. Please check the form and try again."
-msgstr ""
-
-#: src/Form/ContactForm.php:206
-msgid "The demo limit for your connection is reached. Please try again in an hour."
-msgstr ""
-
-#: src/Form/ContactForm.php:207
-msgid "The demo limit for today is reached. Please try again tomorrow."
-msgstr ""
-
-#: src/Form/ContactForm.php:208
-msgid "Your request could not be sent. Please reload the page and try again."
-msgstr ""
-
-#: src/Form/ContactForm.php:216
-msgid "Your form expired before it was sent. Please check it and send it again."
-msgstr ""
-
-#: src/Form/ContactForm.php:265
-msgid "Plumbing"
-msgstr ""
-
-#: src/Form/ContactForm.php:266
-msgid "Electrical"
-msgstr ""
-
-#: src/Form/ContactForm.php:267
-msgid "Cleaning"
-msgstr ""
-
-#: src/Form/ContactForm.php:268
-msgid "Appliance repair"
-msgstr ""
-
-#: src/Form/ContactForm.php:269
-msgid "Something else"
-msgstr ""
-
-#: src/Form/ContactForm.php:272
-#: src/Form/ContactForm.php:393
+#: src/Form/ContactForm.php:419
 #: src/Inquiry/InquiryPostType.php:134
 msgid "Service"
 msgstr ""
 
-#: src/Form/ContactForm.php:275
-msgid "Choose a service"
+#: src/Form/ContactForm.php:420
+#: src/Inquiry/InquiryPostType.php:135
+msgid "Preferred date"
 msgstr ""
 
-#: src/Form/ContactForm.php:291
+#: src/Form/ContactForm.php:421
+#: src/Inquiry/InquiryPostType.php:136
+msgid "Postcode"
+msgstr ""
+
+#: src/Form/ContactForm.php:422
 msgid "How can we help?"
 msgstr ""
 
-#: src/Form/ContactForm.php:309
+#: src/Form/ContactForm.php:423
 msgid "I agree that my request is stored and sent to the company's systems."
-msgstr ""
-
-#: src/Form/ContactForm.php:310
-#: src/Form/ContactForm.php:354
-msgid "(required)"
-msgstr ""
-
-#: src/Form/ContactForm.php:354
-msgid "(optional)"
-msgstr ""
-
-#: src/Form/ContactForm.php:396
-#: src/Inquiry/InquiryPostType.php:137
-msgid "Message"
-msgstr ""
-
-#: src/Form/ContactForm.php:397
-msgid "Consent"
-msgstr ""
-
-#: src/Form/ContactForm.php:400
-msgid "this field is required."
-msgstr ""
-
-#: src/Form/ContactForm.php:401
-msgid "this is too long."
-msgstr ""
-
-#: src/Form/ContactForm.php:402
-msgid "this value is not accepted."
-msgstr ""
-
-#: src/Form/ContactForm.php:403
-msgid "enter an e-mail address like name@example.com."
-msgstr ""
-
-#: src/Form/ContactForm.php:404
-msgid "enter a valid date."
-msgstr ""
-
-#: src/Form/ContactForm.php:405
-msgid "choose today or a later day."
-msgstr ""
-
-#: src/Form/ContactForm.php:406
-msgid "choose a day within a year from today."
 msgstr ""
 
 #: src/Inquiry/InquiryPostType.php:49
@@ -191,19 +182,23 @@ msgstr ""
 msgid "No inquiries yet."
 msgstr ""
 
-#: src/Rest/DemoReceiverController.php:74
+#: src/Inquiry/InquiryPostType.php:137
+msgid "Message"
+msgstr ""
+
+#: src/Rest/DemoReceiverController.php:81
 msgid "The body is too large."
 msgstr ""
 
-#: src/Rest/DemoReceiverController.php:91
+#: src/Rest/DemoReceiverController.php:98
 msgid "The request is not signed correctly."
 msgstr ""
 
-#: src/Rest/DemoReceiverController.php:105
+#: src/Rest/DemoReceiverController.php:112
 msgid "The body is not an event."
 msgstr ""
 
-#: src/Rest/DemoReceiverController.php:111
+#: src/Rest/DemoReceiverController.php:118
 msgid "This delivery was already received."
 msgstr ""
 
@@ -211,99 +206,103 @@ msgstr ""
 msgid "Only administrators may read inquiries."
 msgstr ""
 
-#: src/Settings/SettingsPage.php:112
+#: src/Settings/SettingsPage.php:113
 msgid "You are not allowed to do this."
 msgstr ""
 
-#: src/Settings/SettingsPage.php:142
+#: src/Settings/SettingsPage.php:148
 msgid "You are not allowed to see this page."
 msgstr ""
 
-#: src/Settings/SettingsPage.php:154
+#: src/Settings/SettingsPage.php:161
 msgid "The test event was handed to delivery. Its result is in the runs below."
 msgstr ""
 
-#: src/Settings/SettingsPage.php:157
-msgid "Status"
-msgstr ""
-
-#: src/Settings/SettingsPage.php:161
-msgid "Receiver"
+#: src/Settings/SettingsPage.php:163
+msgid "The test event could not be stored, so nothing was sent."
 msgstr ""
 
 #: src/Settings/SettingsPage.php:166
-#: src/Settings/SettingsPage.php:178
+msgid "Status"
+msgstr ""
+
+#: src/Settings/SettingsPage.php:170
+msgid "Receiver"
+msgstr ""
+
+#: src/Settings/SettingsPage.php:175
+#: src/Settings/SettingsPage.php:187
 msgid "not configured"
 msgstr ""
 
 #. translators: %s: host name of the receiver.
-#: src/Settings/SettingsPage.php:169
+#: src/Settings/SettingsPage.php:178
 #, php-format
 msgid "configured (%s)"
 msgstr ""
 
-#: src/Settings/SettingsPage.php:177
+#: src/Settings/SettingsPage.php:186
 msgid "Secret"
 msgstr ""
 
-#: src/Settings/SettingsPage.php:178
+#: src/Settings/SettingsPage.php:187
 msgid "configured"
 msgstr ""
 
-#: src/Settings/SettingsPage.php:181
+#: src/Settings/SettingsPage.php:190
 msgid "Submission limits"
 msgstr ""
 
 #. translators: 1: submissions per visitor and hour, 2: submissions per day.
-#: src/Settings/SettingsPage.php:185
+#: src/Settings/SettingsPage.php:194
 #, php-format
 msgid "%1$d per visitor and hour, %2$d per day for the whole site"
 msgstr ""
 
-#: src/Settings/SettingsPage.php:190
+#: src/Settings/SettingsPage.php:199
 msgid "Public runs address"
 msgstr ""
 
-#: src/Settings/SettingsPage.php:198
+#: src/Settings/SettingsPage.php:207
 msgid "Sentence under the form"
 msgstr ""
 
-#: src/Settings/SettingsPage.php:203
+#: src/Settings/SettingsPage.php:212
 msgid "Test"
 msgstr ""
 
-#: src/Settings/SettingsPage.php:207
+#: src/Settings/SettingsPage.php:216
 msgid "Send a test event"
 msgstr ""
 
-#: src/Settings/SettingsPage.php:210
+#: src/Settings/SettingsPage.php:219
 msgid "Last runs"
 msgstr ""
 
-#: src/Settings/SettingsPage.php:222
+#: src/Settings/SettingsPage.php:231
 msgid "No runs yet."
 msgstr ""
 
-#: src/Settings/SettingsPage.php:229
+#: src/Settings/SettingsPage.php:238
 msgid "Time (UTC)"
 msgstr ""
 
-#: src/Settings/SettingsPage.php:230
+#: src/Settings/SettingsPage.php:239
 msgid "Sent"
 msgstr ""
 
-#: src/Settings/SettingsPage.php:231
+#: src/Settings/SettingsPage.php:240
 msgid "Answer"
 msgstr ""
 
-#: src/Settings/SettingsPage.php:232
+#: src/Settings/SettingsPage.php:241
 msgid "Milliseconds"
 msgstr ""
 
-#: src/Settings/SettingsPage.php:233
+#: src/Settings/SettingsPage.php:242
 msgid "Result"
 msgstr ""
 
-#: src/Settings/SettingsPage.php:255
+#: src/Settings/SettingsPage.php:264
 msgid "This is a demo site. Please do not enter real personal data."
 msgstr ""

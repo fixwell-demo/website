@@ -216,6 +216,6 @@ final class SubmissionHandler {
 			$url = add_query_arg( 'page_id', $query['page_id'], $url );
 		}
 
-		return add_query_arg( array( 'fixwell_inquiry' => $result ) + $args, $url ) . '#fixwell-form';
+		return add_query_arg( array( 'fixwell_inquiry' => $result ) + $args, $url ) . '#fixwell-result';
 	}
 }

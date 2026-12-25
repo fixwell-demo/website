@@ -163,14 +163,15 @@ final class ContactForm {
 					<input type="text" id="fixwell-website" name="<?php echo esc_attr( self::HONEYPOT_FIELD ); ?>" value="" tabindex="-1" autocomplete="off">
 				</div>
 				<?php
-				$this->input( 'name', __( 'Name', 'fixwell-connect' ), 'text', true, $values, $errors, array( 'autocomplete' => 'name' ) );
-				$this->input( 'email', __( 'E-mail', 'fixwell-connect' ), 'email', true, $values, $errors, array( 'autocomplete' => 'email' ) );
-				$this->input( 'phone', __( 'Phone', 'fixwell-connect' ), 'tel', false, $values, $errors, array( 'autocomplete' => 'tel' ) );
+				$labels = $this->labels();
+				$this->input( 'name', $labels['name'], 'text', true, $values, $errors, array( 'autocomplete' => 'name' ) );
+				$this->input( 'email', $labels['email'], 'email', true, $values, $errors, array( 'autocomplete' => 'email' ) );
+				$this->input( 'phone', $labels['phone'], 'tel', false, $values, $errors, array( 'autocomplete' => 'tel' ) );
 				$this->service( $values, $errors );
 				$today = $this->clock->now()->setTimezone( wp_timezone() );
 				$this->input(
 					'preferred_date',
-					__( 'Preferred date', 'fixwell-connect' ),
+					$labels['preferred_date'],
 					'date',
 					false,
 					$values,
@@ -180,7 +181,7 @@ final class ContactForm {
 						'max' => $today->modify( '+1 year' )->format( 'Y-m-d' ),
 					)
 				);
-				$this->input( 'postcode', __( 'Postcode', 'fixwell-connect' ), 'text', false, $values, $errors, array( 'autocomplete' => 'postal-code' ) );
+				$this->input( 'postcode', $labels['postcode'], 'text', false, $values, $errors, array( 'autocomplete' => 'postal-code' ) );
 				$this->message( $values, $errors );
 				$this->consent( $values, $errors );
 				?>
@@ -218,7 +219,7 @@ final class ContactForm {
 		// Only the errors of fields are listed.
 		$errors = array_intersect_key( $errors, array_flip( self::FIELDS ) );
 		?>
-		<div class="fx-form__status fx-form__status--<?php echo $ok ? 'ok' : 'error'; ?>" role="<?php echo $ok ? 'status' : 'alert'; ?>">
+		<div class="fx-form__status fx-form__status--<?php echo $ok ? 'ok' : 'error'; ?>" role="<?php echo $ok ? 'status' : 'alert'; ?>" id="fixwell-result" tabindex="-1">
 			<p><?php echo esc_html( $message ); ?></p>
 			<?php if ( array() !== $errors ) : ?>
 				<ul>
@@ -269,7 +270,7 @@ final class ContactForm {
 			'other'            => __( 'Something else', 'fixwell-connect' ),
 		);
 
-		$this->open( 'service', __( 'Service', 'fixwell-connect' ), true );
+		$this->open( 'service', $this->labels()['service'], true );
 		?>
 		<select <?php $this->common( 'service', true, $errors, array() ); ?>>
 			<option value=""><?php esc_html_e( 'Choose a service', 'fixwell-connect' ); ?></option>
@@ -288,7 +289,7 @@ final class ContactForm {
 	 * @param array<string, string> $errors Field to error code.
 	 */
 	private function message( array $values, array $errors ): void {
-		$this->open( 'message', __( 'How can we help?', 'fixwell-connect' ), true );
+		$this->open( 'message', $this->labels()['message'], true );
 		?>
 		<textarea rows="5" <?php $this->common( 'message', true, $errors, array( 'maxlength' => (string) InquiryValidator::MAX_LENGTHS['message'] ) ); ?>><?php echo $this->text( $values['message'] ?? '' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></textarea>
 		<?php
@@ -306,7 +307,7 @@ final class ContactForm {
 		<div class="fx-form__field fx-form__field--check">
 			<input type="checkbox" value="yes"<?php checked( $values['consent'] ?? '', 'yes' ); ?> <?php $this->common( 'consent', true, $errors, array() ); ?>>
 			<label for="fixwell-consent">
-				<?php esc_html_e( 'I agree that my request is stored and sent to the company\'s systems.', 'fixwell-connect' ); ?>
+				<?php echo esc_html( $this->labels()['consent'] ); ?>
 				<span class="fx-form__required"><?php esc_html_e( '(required)', 'fixwell-connect' ); ?></span>
 			</label>
 			<?php $this->error( 'consent', $errors ); ?>
@@ -386,17 +387,7 @@ final class ContactForm {
 	 * @param string $code  Error code of InquiryValidator.
 	 */
 	private function error_text( string $field, string $code ): string {
-		$labels = array(
-			'name'           => __( 'Name', 'fixwell-connect' ),
-			'email'          => __( 'E-mail', 'fixwell-connect' ),
-			'phone'          => __( 'Phone', 'fixwell-connect' ),
-			'service'        => __( 'Service', 'fixwell-connect' ),
-			'preferred_date' => __( 'Preferred date', 'fixwell-connect' ),
-			'postcode'       => __( 'Postcode', 'fixwell-connect' ),
-			'message'        => __( 'Message', 'fixwell-connect' ),
-			'consent'        => __( 'Consent', 'fixwell-connect' ),
-		);
-		$texts  = array(
+		$texts = array(
 			'required'      => __( 'this field is required.', 'fixwell-connect' ),
 			'too_long'      => __( 'this is too long.', 'fixwell-connect' ),
 			'invalid'       => __( 'this value is not accepted.', 'fixwell-connect' ),
@@ -406,7 +397,31 @@ final class ContactForm {
 			'date_too_far'  => __( 'choose a day within a year from today.', 'fixwell-connect' ),
 		);
 
-		return ( $labels[ $field ] ?? $field ) . ': ' . ( $texts[ $code ] ?? $texts['invalid'] );
+		return sprintf(
+			/* translators: 1: label of the form field, 2: what is wrong with it. */
+			__( '%1$s: %2$s', 'fixwell-connect' ),
+			// The consent label is a sentence; its full stop would stand before the colon.
+			rtrim( $this->labels()[ $field ] ?? $field, '.' ),
+			$texts[ $code ] ?? $texts['invalid']
+		);
+	}
+
+	/**
+	 * The visible label of every field.
+	 *
+	 * @return array<string, string>
+	 */
+	private function labels(): array {
+		return array(
+			'name'           => __( 'Name', 'fixwell-connect' ),
+			'email'          => __( 'E-mail', 'fixwell-connect' ),
+			'phone'          => __( 'Phone', 'fixwell-connect' ),
+			'service'        => __( 'Service', 'fixwell-connect' ),
+			'preferred_date' => __( 'Preferred date', 'fixwell-connect' ),
+			'postcode'       => __( 'Postcode', 'fixwell-connect' ),
+			'message'        => __( 'How can we help?', 'fixwell-connect' ),
+			'consent'        => __( 'I agree that my request is stored and sent to the company\'s systems.', 'fixwell-connect' ),
+		);
 	}
 
 	/**

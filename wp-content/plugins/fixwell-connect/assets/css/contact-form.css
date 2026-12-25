@@ -45,9 +45,16 @@
 	font: inherit;
 }
 
-.fx-form [aria-invalid="true"] {
+/* The second selector outranks the rule for text inputs above, which would keep them grey. */
+.fx-form [aria-invalid="true"],
+.fx-form input[aria-invalid="true"]:not([type="checkbox"]):not([type="hidden"]) {
 	border-width: 2px;
 	border-color: #a3261b;
+}
+
+/* A native checkbox draws no border; its focus outline takes the place of this one. */
+.fx-form input[type="checkbox"][aria-invalid="true"]:not(:focus-visible) {
+	outline: 2px solid #a3261b;
 }
 
 .fx-form__field--check {
@@ -126,6 +133,8 @@
 
 .fx-form__status a {
 	display: inline-block;
+	/* Keeps the bullet on the first line of a link that wraps. */
+	vertical-align: top;
 	padding-block: 0.35rem;
 	color: inherit;
 }

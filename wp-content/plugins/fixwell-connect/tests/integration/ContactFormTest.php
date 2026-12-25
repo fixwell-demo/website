@@ -228,6 +228,66 @@ final class ContactFormTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * The redirect's fragment lands on the message, which can take focus.
+	 *
+	 * @param string $result Result.
+	 * @param string $role   Role of the message.
+	 * @dataProvider results
+	 */
+	public function test_the_message_is_the_focusable_target_of_the_redirect( string $result, string $role ): void {
+		$_GET    = array( 'fixwell_inquiry' => $result );
+		$xpath   = $this->xpath( $this->render() );
+		$message = $xpath->query( '//*[@id="fixwell-result"]' );
+
+		$this->assertSame( 1, $message->length );
+		$this->assertSame( '-1', $message->item( 0 )->getAttribute( 'tabindex' ) );
+		$this->assertSame( $role, $message->item( 0 )->getAttribute( 'role' ) );
+	}
+
+	/**
+	 * Results and their roles.
+	 */
+	public static function results(): array {
+		return array(
+			array( 'sent', 'status' ),
+			array( 'invalid', 'alert' ),
+			array( 'error', 'alert' ),
+			array( 'client_limit', 'alert' ),
+			array( 'site_limit', 'alert' ),
+		);
+	}
+
+	/**
+	 * The summary names each field as its label does.
+	 */
+	public function test_the_error_summary_uses_the_field_labels(): void {
+		$url = $this->submit(
+			$this->post(
+				array(
+					'name'    => '',
+					'message' => '',
+					'consent' => '',
+				)
+			)
+		);
+		parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $_GET );
+		$xpath = $this->xpath( $this->render() );
+		$lines = array();
+		foreach ( $xpath->query( '//*[@role="alert"]//a' ) as $link ) {
+			$lines[] = $link->textContent;
+		}
+
+		$this->assertSame(
+			array(
+				'Name: this field is required.',
+				'How can we help?: this field is required.',
+				'I agree that my request is stored and sent to the company\'s systems: this field is required.',
+			),
+			$lines
+		);
+	}
+
+	/**
 	 * Limits are announced.
 	 *
 	 * @param string $result Result.

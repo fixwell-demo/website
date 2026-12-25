@@ -15,6 +15,7 @@ use Fixwell\Connect\Inquiry\InquiryValidator;
 use Fixwell\Connect\Support\Clock;
 use Fixwell\Connect\Webhook\Dispatcher;
 use Fixwell\Connect\Webhook\RunLog;
+use RuntimeException;
 
 /**
  * Settings → Fixwell Connect: what is configured, the last runs, a test event and the one setting,
@@ -123,12 +124,17 @@ final class SettingsPage {
 				'consent' => 'yes',
 			)
 		);
-		$this->dispatcher->dispatch( $this->repository->save( $result->inquiry() ) );
+		try {
+			$this->dispatcher->dispatch( $this->repository->save( $result->inquiry() ) );
+			$outcome = 'sent';
+		} catch ( RuntimeException $exception ) {
+			$outcome = 'failed';
+		}
 
 		return add_query_arg(
 			array(
 				'page'         => self::PAGE,
-				'fixwell_test' => 'sent',
+				'fixwell_test' => $outcome,
 			),
 			admin_url( 'options-general.php' )
 		);
@@ -148,10 +154,13 @@ final class SettingsPage {
 		<div class="wrap">
 			<h1>Fixwell Connect</h1>
 			<?php
-			// Only chooses whether the message is shown.
-			if ( isset( $_GET['fixwell_test'] ) ) : // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			// Only chooses which message is shown.
+			$outcome = isset( $_GET['fixwell_test'] ) && is_string( $_GET['fixwell_test'] ) ? sanitize_key( $_GET['fixwell_test'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			if ( 'sent' === $outcome ) :
 				?>
 				<div class="notice notice-info"><p><?php esc_html_e( 'The test event was handed to delivery. Its result is in the runs below.', 'fixwell-connect' ); ?></p></div>
+			<?php elseif ( 'failed' === $outcome ) : ?>
+				<div class="notice notice-error"><p><?php esc_html_e( 'The test event could not be stored, so nothing was sent.', 'fixwell-connect' ); ?></p></div>
 			<?php endif; ?>
 
 			<h2><?php esc_html_e( 'Status', 'fixwell-connect' ); ?></h2>
