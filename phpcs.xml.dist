@@ -8,8 +8,8 @@
 	<!-- Read before WordPress is loaded, so it logs and writes directly and sets the table
 	     prefix; each of those lines carries its own exclusion. -->
 	<file>deploy/wp-config.php</file>
-	<!-- Enabled by later slices: PHPCS fails on a path that does not exist. -->
-	<!-- <file>wp-content/plugins/fixwell-connect</file> -->
+	<file>wp-content/plugins/fixwell-connect</file>
+	<exclude-pattern>*/fixwell-connect/vendor/*</exclude-pattern>
 
 	<arg name="extensions" value="php"/>
 	<arg value="sp"/>
@@ -17,6 +17,39 @@
 	<config name="minimum_wp_version" value="7.1"/>
 
 	<rule ref="WordPress"/>
+	<!-- PSR-4 autoloading needs files named like their class (Signer.php, not
+	     class-signer.php). Only the plugin's autoloaded classes are exempt. -->
+	<rule ref="WordPress.Files.FileName">
+		<exclude-pattern>*/fixwell-connect/src/*</exclude-pattern>
+		<exclude-pattern>*/fixwell-connect/tests/unit/*</exclude-pattern>
+		<exclude-pattern>*/fixwell-connect/tests/integration/*Test.php</exclude-pattern>
+		<exclude-pattern>*/fixwell-connect/tests/integration/*TestCase.php</exclude-pattern>
+	</rule>
+	<!-- Tests read the database and fake the request and environment to see what the plugin does,
+	     and read DOM properties that PHP names in camel case. -->
+	<rule ref="WordPress.DB.DirectDatabaseQuery">
+		<exclude-pattern>*/fixwell-connect/tests/integration/*</exclude-pattern>
+	</rule>
+	<rule ref="WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_putenv">
+		<exclude-pattern>*/fixwell-connect/tests/integration/*</exclude-pattern>
+		<exclude-pattern>*/fixwell-connect/tests/unit/ConfigTest.php</exclude-pattern>
+	</rule>
+	<rule ref="WordPress.Security.NonceVerification">
+		<exclude-pattern>*/fixwell-connect/tests/integration/*</exclude-pattern>
+	</rule>
+	<rule ref="WordPress.Security.EscapeOutput.ExceptionNotEscaped">
+		<exclude-pattern>*/fixwell-connect/tests/*</exclude-pattern>
+	</rule>
+	<rule ref="WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase">
+		<exclude-pattern>*/fixwell-connect/tests/integration/*</exclude-pattern>
+	</rule>
+	<!-- Local files and processes, in tests only. -->
+	<rule ref="WordPress.WP.AlternativeFunctions">
+		<exclude-pattern>*/fixwell-connect/tests/*</exclude-pattern>
+	</rule>
+	<rule ref="WordPress.PHP.DiscouragedPHPFunctions.system_calls_exec">
+		<exclude-pattern>*/fixwell-connect/tests/unit/BootstrapTest.php</exclude-pattern>
+	</rule>
 	<rule ref="WordPress.WP.I18n">
 		<properties>
 			<property name="text_domain" type="array">

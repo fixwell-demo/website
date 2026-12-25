@@ -46,6 +46,8 @@ define( 'FORCE_SSL_ADMIN', 0 === strpos( WP_HOME, 'https://' ) );
 // The code is read-only: updates arrive as a new image.
 define( 'DISALLOW_FILE_MODS', true );
 define( 'AUTOMATIC_UPDATER_DISABLED', true );
+// entrypoint.sh runs what is due every minute, without a request to the site's public address.
+define( 'DISABLE_WP_CRON', true );
 define( 'WP_ENVIRONMENT_TYPE', 'production' );
 define( 'WP_DEBUG', false );
 define( 'WP_DEBUG_DISPLAY', false );

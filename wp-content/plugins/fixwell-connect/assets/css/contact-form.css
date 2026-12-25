@@ -1,0 +1,157 @@
+/*
+ * The contact form. The theme's custom properties are used where they exist; the fallbacks keep it
+ * usable under any theme. Mobile first: one column that never outgrows a narrow screen.
+ */
+
+.fx-form-wrap {
+	max-width: 40rem;
+}
+
+.fx-form {
+	display: flex;
+	flex-direction: column;
+	gap: 1.25rem;
+}
+
+.fx-form__field {
+	display: flex;
+	flex-direction: column;
+	gap: 0.35rem;
+	min-width: 0;
+}
+
+.fx-form__field label {
+	font-weight: 600;
+	/* The parent theme sets labels at 1, which crowds one that wraps. */
+	line-height: 1.4;
+}
+
+.fx-form__required {
+	color: var(--fx-muted, #4a5a6a);
+	font-weight: 400;
+}
+
+.fx-form input:not([type="checkbox"]):not([type="hidden"]),
+.fx-form select,
+.fx-form textarea {
+	box-sizing: border-box;
+	width: 100%;
+	min-height: 44px;
+	padding: 0.6rem 0.75rem;
+	border: 1px solid var(--fx-muted, #4a5a6a);
+	border-radius: var(--fx-radius, 8px);
+	background: var(--fx-white, #fff);
+	color: var(--fx-ink, #12263a);
+	font: inherit;
+}
+
+/* The second selector outranks the rule for text inputs above, which would keep them grey. */
+.fx-form [aria-invalid="true"],
+.fx-form input[aria-invalid="true"]:not([type="checkbox"]):not([type="hidden"]) {
+	border-width: 2px;
+	border-color: #a3261b;
+}
+
+/* A native checkbox draws no border; its focus outline takes the place of this one. */
+.fx-form input[type="checkbox"][aria-invalid="true"]:not(:focus-visible) {
+	outline: 2px solid #a3261b;
+}
+
+.fx-form__field--check {
+	display: grid;
+	grid-template-columns: 44px 1fr;
+	align-items: start;
+}
+
+/* The box itself stays small; its 44px cell and the label make the target. */
+.fx-form__field--check input {
+	width: 24px;
+	height: 24px;
+	margin: 10px;
+}
+
+.fx-form__field--check label {
+	min-height: 44px;
+	padding-block: 0.5rem;
+}
+
+.fx-form__field--check .fx-form__error {
+	grid-column: 1 / -1;
+}
+
+.fx-form__error {
+	margin: 0;
+	color: #a3261b;
+	font-weight: 600;
+}
+
+.fx-form__submit {
+	align-self: flex-start;
+	min-height: 44px;
+	padding: 0.6rem 1.5rem;
+	border: 0;
+	border-radius: var(--fx-radius, 8px);
+	background: var(--fx-accent, #f2a541);
+	color: var(--fx-ink, #12263a);
+	font: inherit;
+	font-weight: 700;
+	cursor: pointer;
+}
+
+.fx-form__submit:hover {
+	background: var(--fx-ink, #12263a);
+	color: var(--fx-white, #fff);
+}
+
+.fx-form-wrap :focus-visible {
+	outline: 3px solid var(--fx-primary, #0b6e6e);
+	outline-offset: 2px;
+}
+
+.fx-form__notice {
+	margin: 0;
+	color: var(--fx-muted, #4a5a6a);
+	font-size: 0.9375rem;
+}
+
+.fx-form__status {
+	margin-bottom: 1.5rem;
+	padding: 1rem 1.25rem;
+	border: 2px solid;
+	border-radius: var(--fx-radius, 8px);
+	background: var(--fx-white, #fff);
+	color: var(--fx-ink, #12263a);
+}
+
+.fx-form__status p {
+	margin: 0;
+}
+
+.fx-form__status ul {
+	margin: 0.5rem 0 0;
+}
+
+.fx-form__status a {
+	display: inline-block;
+	/* Keeps the bullet on the first line of a link that wraps. */
+	vertical-align: top;
+	padding-block: 0.35rem;
+	color: inherit;
+}
+
+.fx-form__status--ok {
+	border-color: var(--fx-primary, #0b6e6e);
+}
+
+.fx-form__status--error {
+	border-color: #a3261b;
+}
+
+/* Off screen rather than display:none, which some bots check for. */
+.fx-form__trap {
+	position: absolute;
+	left: -10000px;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+}

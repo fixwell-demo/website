@@ -36,8 +36,26 @@ volumes and a few `tmpfs` directories are writable.
 At start the `website` container checks its variables, provisions the site and only then starts
 Apache, so a passing health check also means the site is provisioned. The administrator's login,
 password and email are dropped from the environment before Apache starts, and by the health check
-before it runs. An installation that a stop left half-done is removed and done again; when the
+before it runs. Once the site is healthy, a background step sends three fictional inquiries if
+there are none (`wp fixwell demo seed`) and logs one line. An installation that a stop left half-done is removed and done again; when the
 database cannot be read to decide that, the start stops and nothing is changed.
+
+The same background step then runs the scheduled tasks. WordPress's own scheduler is off on the
+server (`DISABLE_WP_CRON`): it starts from a page view with a request to the site's public address,
+which the container cannot rely on. Instead the `website` container runs `wp fixwell deliver` and
+`wp cron event run --due-now` every 60 seconds, each with a limit of 300 seconds. It logs one line
+when it starts and one for each run that fails or times out; a failed run does not stop the site.
+The `reset` service has no runner: what it leaves to be sent is picked up by the `website`
+container's.
+
+What is still to be sent is kept with each inquiry: the attempts made, when the next one is due, and
+whether it was delivered. `wp fixwell deliver` makes every attempt that is due, up to 20 inquiries a
+run, so a retry is made within about a minute of being due, also when nobody visits. An attempt that
+is cut off, for example by a deploy, is made up for by the next one, so a receiver can get an event
+more than once, with the same id. An inquiry stored while no receiver or secret was configured is
+marked as skipped and stays so when they are added; only later inquiries are sent. Where the
+server's runner is not used, one recurring WordPress event (`fixwell_connect_sweep`) does the same
+from WordPress's own scheduler.
 
 Only one provisioning run works on the database at a time. The `website` start and the `reset`
 service take the same lock, a file in the `uploads` volume, before they look at the site. A run that
@@ -56,6 +74,13 @@ initialisation that is neither logged nor kept. Before MariaDB starts, its entry
 
 The web server (`deploy/apache.conf`):
 
+- takes the visitor's address from Cloudflare's `CF-Connecting-IP` header, which the reverse proxy
+  passes through, and believes it whenever the direct peer is on a private network, which is the
+  reverse proxy. The contact form's limits per visitor depend on it. Another container on the shared
+  network is such a peer too and could forge the header. From outside it is safe because the server
+  accepts ports 80 and 443 only from Cloudflare's address ranges and Cloudflare sets the header
+  itself. If the origin were ever reachable directly, a client could choose its own address; the
+  limit for the whole site would still hold
 - refuses `xmlrpc.php`, `wp-admin/install.php` and `wp-admin/setup-config.php`
 - refuses PHP, PHTML and PHAR files under `wp-content/uploads`
 - refuses `readme`, `license` and `changelog` files, and dot-files
@@ -82,6 +107,7 @@ Plugins and themes cannot be installed or updated on the server. A new version i
 | `WORDPRESS_SECURE_AUTH_SALT` | WordPress salt, at least 32 characters |
 | `WORDPRESS_LOGGED_IN_SALT` | WordPress salt, at least 32 characters |
 | `WORDPRESS_NONCE_SALT` | WordPress salt, at least 32 characters |
+| `FIXWELL_WEBHOOK_SECRET` | Signs the inquiry events. Optional: without it the site runs and every delivery is recorded as skipped |
 
 The server creates the file empty, owned by root with mode 600. Fill it by running this as root on
 the server. It generates the secrets there, prints none of them and leaves a file that already has
@@ -108,10 +134,34 @@ WORDPRESS_AUTH_SALT=$(openssl rand -hex 32)
 WORDPRESS_SECURE_AUTH_SALT=$(openssl rand -hex 32)
 WORDPRESS_LOGGED_IN_SALT=$(openssl rand -hex 32)
 WORDPRESS_NONCE_SALT=$(openssl rand -hex 32)
+FIXWELL_WEBHOOK_SECRET=$(openssl rand -hex 24)
 EOF
     )
 fi
 ```
+
+A file written before the webhook secret existed gets it with this one line, which prints nothing and
+does nothing when the name is already there:
+
+```sh
+sudo sh -c 'f=/opt/fixwell/website/.env; grep -q "^FIXWELL_WEBHOOK_SECRET=" "$f" || { v=$(openssl rand -hex 24) && printf "\nFIXWELL_WEBHOOK_SECRET=%s\n" "$v" >>"$f"; }'
+```
+
+Add it before the deploy that first includes the plugin. A start without it records the three demo
+deliveries as skipped, and they stay so until the next nightly reset.
+
+### Where the events go
+
+By default to the plugin's own receiver, `POST /wp-json/fixwell/v1/demo-receiver`, which checks the
+signature as a real receiver would and keeps nothing but what it needs to recognise a repeat. The
+`website` service calls it on `127.0.0.1`, the `reset` service on `http://website:8080`. To send them
+to another system, add `FIXWELL_WEBHOOK_URL=https://…` to the `.env` file and give that system the
+same secret; it takes effect at the next deploy.
+
+With the built-in receiver, the first delivery attempt is made inside the form request against the
+same web server, so each submission briefly needs two of its ten workers. If ten or more valid
+submissions arrive at the same moment, first attempts may time out after 3 seconds; those inquiries
+are delivered by `wp fixwell deliver` within about a minute of their retry being due.
 
 To read the administrator's login and password: `sudo grep '^WP_ADMIN_' /opt/fixwell/website/.env`.
 
@@ -135,8 +185,8 @@ the existing administrator is not the configured one.
 
 ## Nightly reset
 
-At 03:00 UTC the server runs the `reset` service. It empties the database and `uploads` and
-provisions again, so changes made on the server are lost. The site answers with errors while it
+At 03:00 UTC the server runs the `reset` service. It empties the database and `uploads`,
+provisions again and seeds the demo inquiries, so changes made on the server are lost. The site answers with errors while it
 runs. It first waits for the provisioning lock if the site is starting, and a `website` start waits
 for the reset in the same way. A failed step does not stop the provisioning that follows, and the whole sequence is tried a
 second time; the service exits non-zero, naming the step, only if the second try fails too.
@@ -159,7 +209,7 @@ a small server's core is likely to be slower. The deploy waits 180 seconds.
 `make test-image` builds the image, starts the production Compose file as the project
 `website-deploy` on `http://localhost:8090`, checks it and removes it with its data. Further
 `website-deploy-*` projects check an unfilled `.env`, an interrupted database initialisation and the
-https settings. It takes about twelve minutes and needs Docker with Compose, GNU Make, Node 22+,
+https settings. It takes about sixteen minutes and needs Docker with Compose, GNU Make, Node 22+,
 `jq`, `curl`, `openssl`, a free port 8090, and the test dependencies (`make deps`).
 
 ## If a deploy fails

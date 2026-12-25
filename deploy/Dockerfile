@@ -3,6 +3,13 @@
 
 FROM wordpress:cli-3.0.1-php8.3 AS wpcli
 
+# The plugin's autoloader, without the development packages.
+FROM composer:2.11.4 AS plugin
+WORKDIR /build
+COPY wp-content/plugins/fixwell-connect/composer.json wp-content/plugins/fixwell-connect/composer.lock ./
+COPY wp-content/plugins/fixwell-connect/src src
+RUN composer install --no-dev --optimize-autoloader --no-interaction --no-progress
+
 FROM wordpress:7.2.0-php8.3-apache AS site
 RUN apt-get update && apt-get install -y --no-install-recommends unzip && rm -rf /var/lib/apt/lists/*
 COPY --from=wpcli /usr/local/bin/wp /usr/local/bin/wp
@@ -38,12 +45,24 @@ done
 BUILD
 COPY wp-content/mu-plugins /srv/site/wp-content/mu-plugins
 COPY wp-content/themes/fixwell /srv/site/wp-content/themes/fixwell
+# Named one by one: the tests and the development packages never reach the image.
+COPY wp-content/plugins/fixwell-connect/fixwell-connect.php wp-content/plugins/fixwell-connect/uninstall.php \
+    wp-content/plugins/fixwell-connect/readme.txt wp-content/plugins/fixwell-connect/composer.json \
+    wp-content/plugins/fixwell-connect/composer.lock /srv/site/wp-content/plugins/fixwell-connect/
+COPY wp-content/plugins/fixwell-connect/assets /srv/site/wp-content/plugins/fixwell-connect/assets
+COPY wp-content/plugins/fixwell-connect/languages /srv/site/wp-content/plugins/fixwell-connect/languages
+COPY wp-content/plugins/fixwell-connect/src /srv/site/wp-content/plugins/fixwell-connect/src
+COPY --from=plugin /build/vendor /srv/site/wp-content/plugins/fixwell-connect/vendor
 COPY deploy/wp-config.php /srv/site/wp-config.php
 
 FROM wordpress:7.2.0-php8.3-apache AS runtime
 # `wp db …` runs the database client.
 RUN apt-get update && apt-get install -y --no-install-recommends mariadb-client && rm -rf /var/lib/apt/lists/*
+# The base image's remoteip.conf believes X-Forwarded-For; deploy/apache.conf has this site's rule.
 RUN a2dismod --force autoindex status \
+    && a2disconf remoteip \
+    && rm /etc/apache2/conf-available/remoteip.conf \
+    && a2enmod remoteip \
     && echo 'Listen 8080' >/etc/apache2/ports.conf \
     && echo 'expose_php = Off' >/usr/local/etc/php/conf.d/fixwell.ini \
     && rm -rf /var/www/html /usr/src/wordpress /usr/local/bin/docker-entrypoint.sh

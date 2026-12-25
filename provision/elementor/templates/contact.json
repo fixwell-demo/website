@@ -113,6 +113,71 @@
             "elType": "container"
         },
         {
+            "id": "a41c0d2",
+            "settings": {
+                "flex_direction": "column",
+                "flex_gap": {
+                    "unit": "px",
+                    "size": 16,
+                    "column": "16",
+                    "row": "16",
+                    "isLinked": true
+                },
+                "padding": {
+                    "unit": "px",
+                    "top": "0",
+                    "right": "24",
+                    "bottom": "0",
+                    "left": "24",
+                    "isLinked": false
+                },
+                "css_classes": "fx-section",
+                "html_tag": "section",
+                "content_width": "boxed"
+            },
+            "elements": [
+                {
+                    "id": "b52d1e3",
+                    "settings": {
+                        "title": "Request a visit",
+                        "header_size": "h2",
+                        "__globals__": {
+                            "title_color": "globals/colors?id=secondary"
+                        }
+                    },
+                    "elements": [],
+                    "isInner": false,
+                    "widgetType": "heading",
+                    "elType": "widget"
+                },
+                {
+                    "id": "c63e2f4",
+                    "settings": {
+                        "editor": "<p>Tell us what needs doing and which day suits you.</p>",
+                        "__globals__": {
+                            "text_color": "globals/colors?id=muted"
+                        }
+                    },
+                    "elements": [],
+                    "isInner": false,
+                    "widgetType": "text-editor",
+                    "elType": "widget"
+                },
+                {
+                    "id": "d74f3a5",
+                    "settings": {
+                        "shortcode": "[fixwell_contact_form]"
+                    },
+                    "elements": [],
+                    "isInner": false,
+                    "widgetType": "shortcode",
+                    "elType": "widget"
+                }
+            ],
+            "isInner": false,
+            "elType": "container"
+        },
+        {
             "id": "1fc258d",
             "settings": {
                 "flex_direction": "column",

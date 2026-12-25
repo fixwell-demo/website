@@ -160,7 +160,7 @@ if [[ "$immutable" == 1 ]]; then
         awk -F, 'NR > 1 && $2 != "must-use" && $2 != "dropin" { print $1 }')"
     themes="$(wp theme list --field=name)"
     for slug in $plugins; do
-        grep -q "^$slug " "$dir/plugins.txt" || mismatch "plugin $slug is not in plugins.txt"
+        [[ "$slug" == fixwell-connect ]] || grep -q "^$slug " "$dir/plugins.txt" || mismatch "plugin $slug is not in plugins.txt"
     done
     for slug in $themes; do
         [[ "$slug" == fixwell ]] || grep -q "^$slug " "$dir/themes.txt" || mismatch "theme $slug is not in themes.txt"
@@ -168,6 +168,13 @@ if [[ "$immutable" == 1 ]]; then
 fi
 # The project's own theme, mounted from the repository.
 wp theme is-active fixwell || wp theme activate fixwell >/dev/null
+# The project's own plugin: not on wordpress.org, so not in plugins.txt. Its autoloader comes from
+# Composer: `make deps` in development, the build of the image.
+own_plugin=/var/www/html/wp-content/plugins/fixwell-connect
+[[ -f "$own_plugin/fixwell-connect.php" ]] || die "the fixwell-connect plugin is missing from $own_plugin"
+[[ -f "$own_plugin/vendor/autoload.php" ]] ||
+    die "fixwell-connect has no vendor/autoload.php; run 'make deps' (the image build does it in production)"
+wp plugin is-active fixwell-connect || wp plugin activate fixwell-connect >/dev/null
 
 log 'remove default content'
 for leftover in post:hello-world:any page:sample-page:any page:privacy-policy:draft; do
@@ -297,3 +304,10 @@ log 'menus'
 # The header and footer locations are registered by Hello Elementor.
 ensure_menu primary menu-1
 ensure_menu footer menu-2
+
+# So that the run log is never empty; does nothing when there are inquiries already. Not in the
+# image, where the plugin's own receiver is not listening yet: see deploy/entrypoint.sh.
+if [[ "$immutable" != 1 ]]; then
+    log 'demo inquiries'
+    wp fixwell demo seed
+fi

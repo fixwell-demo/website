@@ -30,8 +30,8 @@ entries:
     status: planned
     url:
     try:
-    source:
-    tests:
+    source: wp-content/plugins/fixwell-connect/
+    tests: wp-content/plugins/fixwell-connect/tests/
     runs:
   - skill: woocommerce-shop
     title: WooCommerce shop with fictional products and test payments
@@ -46,8 +46,8 @@ entries:
     status: planned
     url:
     try:
-    source:
-    tests:
+    source: wp-content/plugins/fixwell-connect/src/Webhook/
+    tests: tests/e2e/contact-form.spec.ts
     runs:
   - skill: wordpress-hardening
     title: Security hardening and maintenance checklist, applied by script

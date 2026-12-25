@@ -57,7 +57,7 @@ jobs:
           retention-days: 7
       - name: Show the container logs
         if: failure()
-        run: docker compose logs --no-color wordpress db
+        run: docker compose logs --no-color wordpress db mock-receiver
 
   audit:
     runs-on: ubuntu-24.04
@@ -76,6 +76,7 @@ jobs:
           node-version: '22'
       # Both read only the lockfiles: nothing has to be installed.
       - run: composer audit --locked
+      - run: composer audit --locked --working-dir=wp-content/plugins/fixwell-connect
       - run: npm audit --audit-level=high
 
   build:

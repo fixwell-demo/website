@@ -4,6 +4,10 @@ services:
     ports: ["127.0.0.1:8090:8080"]
     environment:
       WP_HOME: http://localhost:8090
+      # The browser tests send many inquiries from one address.
+      FIXWELL_LIMIT_PER_CLIENT_PER_HOUR: "10000"
+      FIXWELL_LIMIT_PER_SITE_PER_DAY: "100000"
+      FIXWELL_LIMIT_REFUSED_PER_CLIENT_PER_HOUR: "10000"
   reset:
     environment:
       WP_HOME: http://localhost:8090

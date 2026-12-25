@@ -4,10 +4,13 @@
 x-app: &app
   image: ghcr.io/fixwell-demo/website:${IMAGE_TAG:?}
   env_file: .env
-  environment:
+  environment: &app-environment
     WP_HOME: https://site.fixwelldemo.com
     WORDPRESS_DB_HOST: db
     FIXWELL_IMMUTABLE: "1"
+    # Where inquiry events go: the plugin's own receiver unless .env names another one. They are
+    # signed with FIXWELL_WEBHOOK_SECRET from .env; without it nothing is sent.
+    FIXWELL_WEBHOOK_URL: ${FIXWELL_WEBHOOK_URL:-http://127.0.0.1:8080/wp-json/fixwell/v1/demo-receiver}
   depends_on:
     db:
       condition: service_healthy
@@ -118,6 +121,10 @@ services:
     <<: *app
     profiles: [reset]
     command: ["/opt/fixwell/deploy/reset.sh"]
+    environment:
+      <<: *app-environment
+      # No Apache runs here: the built-in receiver is the website's, on the project's own network.
+      FIXWELL_WEBHOOK_URL: ${FIXWELL_WEBHOOK_URL:-http://website:8080/wp-json/fixwell/v1/demo-receiver}
     restart: "no"
     networks: [internal]
     tmpfs:
