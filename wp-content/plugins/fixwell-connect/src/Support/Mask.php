@@ -92,13 +92,12 @@ final class Mask {
 	 */
 	public static function inquiry_line( Inquiry $inquiry ): string {
 		$parts = array(
-			'name'           => self::name( $inquiry->name ),
-			'email'          => self::email( $inquiry->email ),
-			'phone'          => self::phone( $inquiry->phone ?? '' ),
-			'service'        => $inquiry->service,
-			'preferred_date' => $inquiry->preferred_date ?? '',
-			'postcode'       => self::postcode( $inquiry->postcode ?? '' ),
-			'message'        => '"' . self::message( $inquiry->message ) . '"',
+			'name'     => self::name( $inquiry->name ),
+			'email'    => self::email( $inquiry->email ),
+			'phone'    => self::phone( $inquiry->phone ?? '' ),
+			'service'  => $inquiry->service,
+			'postcode' => self::postcode( $inquiry->postcode ?? '' ),
+			'message'  => '"' . self::message( $inquiry->message ) . '"',
 		);
 
 		$line = array();

@@ -79,7 +79,7 @@ final class MaskTest extends TestCase {
 		$inquiry = new Inquiry( 'Jamie Rivers', 'jamie@example.com', '555-0134', 'plumbing', "The kitchen tap drips.\nPlease come on a weekday morning.", '2027-07-01', 'NB1 2CD', true, 'https://example.com/contact/' );
 
 		$this->assertSame(
-			'name=J*** email=j***@*** phone=***34 service=plumbing preferred_date=2027-07-01 postcode=NB*** message="56 characters"',
+			'name=J*** email=j***@*** phone=***34 service=plumbing postcode=NB*** message="56 characters"',
 			Mask::inquiry_line( $inquiry )
 		);
 	}
