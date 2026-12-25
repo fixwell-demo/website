@@ -125,7 +125,7 @@ final class SettingsPage {
 			)
 		);
 		try {
-			$this->dispatcher->dispatch( $this->repository->save( $result->inquiry() ) );
+			$this->dispatcher->attempt( $this->repository->save( $result->inquiry() ) );
 			$outcome = 'sent';
 		} catch ( RuntimeException $exception ) {
 			$outcome = 'failed';

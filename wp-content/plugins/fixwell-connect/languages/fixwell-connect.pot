@@ -8,7 +8,7 @@ msgstr ""
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2026-12-25T00:49:07+00:00\n"
+"POT-Creation-Date: 2026-12-25T01:17:42+00:00\n"
 "Project-Id-Version: Fixwell Connect 0.1.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/fixwell-connect\n"
 "X-Domain: fixwell-connect\n"
@@ -184,6 +184,10 @@ msgstr ""
 
 #: src/Inquiry/InquiryPostType.php:137
 msgid "Message"
+msgstr ""
+
+#: src/Plugin.php:127
+msgid "Every minute"
 msgstr ""
 
 #: src/Rest/DemoReceiverController.php:81

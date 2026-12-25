@@ -117,7 +117,7 @@ final class SubmissionHandler {
 		} catch ( RuntimeException $exception ) {
 			return $this->back( $back, 'error' );
 		}
-		$this->dispatcher->dispatch( $id );
+		$this->dispatcher->attempt( $id );
 
 		return $this->back( $back, 'sent' );
 	}

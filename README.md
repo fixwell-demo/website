@@ -152,7 +152,8 @@ delivery appears at http://localhost:8080/wp-json/fixwell/v1/runs.
 It checks the signature and the timestamp and keeps the last accepted events in memory, at
 http://127.0.0.1:8081/received (port: `MOCK_RECEIVER_PORT`). Its log, one line per request without
 the body, is `docker compose logs mock-receiver`. In the development stack WordPress cannot call
-itself, so a waiting retry runs with `make wp cmd="cron event run fixwell_connect_retry"`.
+itself, so its scheduler does not run: a retry that is due (a minute after the first attempt) is
+made with `make wp cmd="fixwell deliver"`.
 
 The receiver and the secret come from `FIXWELL_WEBHOOK_URL` and `FIXWELL_WEBHOOK_SECRET`; without a
 secret nothing is sent and the run says so. The plugin's PHP tests run with `make test-php`: unit

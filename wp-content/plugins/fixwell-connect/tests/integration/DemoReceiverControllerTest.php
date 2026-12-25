@@ -299,7 +299,7 @@ final class DemoReceiverControllerTest extends IntegrationTestCase {
 		$id = $this->plugin->repository()->save(
 			new \Fixwell\Connect\Inquiry\Inquiry( 'Ines D.', 'ines@example.com', null, 'other', 'Hello <2 \\ there', null, null, true, null )
 		);
-		$this->plugin->dispatcher()->dispatch( $id );
+		$this->plugin->dispatcher()->attempt( $id );
 		$sent = $this->requests[0]['args'];
 
 		$this->assertSame( 202, $this->receive( $sent['body'], $sent['headers'] )->get_status() );

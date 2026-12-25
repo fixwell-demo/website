@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Fixwell\Connect\Inquiry;
 
+use Closure;
 use Fixwell\Connect\Support\Mask;
 use RuntimeException;
 
@@ -17,10 +18,9 @@ use RuntimeException;
  */
 final class InquiryRepository {
 
-	/** What claim_attempt() answers: go on; never make this attempt; try again later. */
-	public const CLAIMED = 'claimed';
-	public const SPENT   = 'spent';
-	public const BUSY    = 'busy';
+	/** What claim_attempt() answers besides the number of an attempt. */
+	public const NOT_DUE = 0;
+	public const BUSY    = -1;
 
 	private const STATUSES = array( 'private', 'publish', 'draft', 'pending', 'future', 'trash' );
 
@@ -31,7 +31,8 @@ final class InquiryRepository {
 	 * @throws RuntimeException When WordPress does not store it.
 	 */
 	public function save( Inquiry $inquiry ): int {
-		$meta = array();
+		// Due from the start: whatever happens to this process, a sweep finds the inquiry.
+		$meta = array( InquiryPostType::META_PREFIX . 'next_at' => '0' );
 		foreach (
 			array(
 				'name'           => $inquiry->name,
@@ -155,15 +156,21 @@ final class InquiryRepository {
 	}
 
 	/**
-	 * Records that a delivery attempt is being made. SPENT when that attempt, or a later one, was
-	 * made already, or the event was delivered: cron can fire the same event twice, also at once.
-	 * BUSY when another process held the lock too long to tell.
+	 * Takes the next delivery attempt, so that nobody else makes it. It is there to take while the
+	 * inquiry is neither delivered nor skipped, attempts are left and its time has come.
 	 *
-	 * @param int $id      Inquiry.
-	 * @param int $attempt Attempt, from 1.
-	 * @return string self::CLAIMED, self::SPENT or self::BUSY.
+	 * Taking it also stores when the one after it is due, before anything is sent. That time is
+	 * written before the count: a process that dies in between leaves this attempt to be made
+	 * again, not lost.
+	 *
+	 * @param int     $id      Inquiry.
+	 * @param int     $now     Unix seconds.
+	 * @param int[]   $delays  Seconds from attempt 1 to 2, from 2 to 3, and so on, keyed from 1.
+	 * @param Closure $prepare Builds and stores the event; run before the first attempt.
+	 * @return int The number of the attempt taken, self::NOT_DUE, or self::BUSY when another
+	 *             process held the lock too long to tell.
 	 */
-	public function claim_attempt( int $id, int $attempt ): string {
+	public function claim_attempt( int $id, int $now, array $delays, Closure $prepare ): int {
 		global $wpdb;
 
 		// Lock names are shared by the whole database server.
@@ -175,16 +182,91 @@ final class InquiryRepository {
 		try {
 			// Another process may have written since this one read the meta.
 			wp_cache_delete( $id, 'post_meta' );
-			if ( '' !== $this->meta( $id, 'delivered' ) || (int) $this->meta( $id, 'attempts' ) >= $attempt ) {
-				return self::SPENT;
+			$attempt = $this->attempts_made( $id ) + 1;
+			if ( '' !== $this->meta( $id, 'delivered' ) || '' !== $this->meta( $id, 'skipped' )
+				|| $attempt > count( $delays ) + 1 || (int) $this->meta( $id, 'next_at' ) > $now ) {
+				return self::NOT_DUE;
+			}
+			if ( 1 === $attempt && null === $this->event_body( $id ) ) {
+				$prepare();
+			}
+			if ( isset( $delays[ $attempt ] ) ) {
+				update_post_meta( $id, InquiryPostType::META_PREFIX . 'next_at', $now + $delays[ $attempt ] );
 			}
 			update_post_meta( $id, InquiryPostType::META_PREFIX . 'attempts', $attempt );
 
-			return self::CLAIMED;
+			return $attempt;
 		} finally {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
 		}
+	}
+
+	/**
+	 * How many attempts were taken.
+	 *
+	 * @param int $id Inquiry.
+	 */
+	public function attempts_made( int $id ): int {
+		return (int) $this->meta( $id, 'attempts' );
+	}
+
+	/**
+	 * Inquiries with an attempt to make, oldest first.
+	 *
+	 * @param int $now      Unix seconds.
+	 * @param int $attempts Attempts an inquiry may have.
+	 * @param int $limit    How many.
+	 * @return int[]
+	 */
+	public function due_ids( int $now, int $attempts, int $limit ): array {
+		$prefix = InquiryPostType::META_PREFIX;
+
+		return array_map(
+			'intval',
+			get_posts(
+				array(
+					'post_type'   => InquiryPostType::NAME,
+					'post_status' => 'private',
+					'numberposts' => max( 1, $limit ),
+					'orderby'     => array(
+						'date' => 'ASC',
+						'ID'   => 'ASC',
+					),
+					'fields'      => 'ids',
+					// A demo's few hundred inquiries at most, emptied every night.
+					'meta_query'  => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+						array(
+							'key'     => $prefix . 'next_at',
+							'value'   => $now,
+							'compare' => '<=',
+							'type'    => 'NUMERIC',
+						),
+						array(
+							'key'     => $prefix . 'delivered',
+							'compare' => 'NOT EXISTS',
+						),
+						array(
+							'key'     => $prefix . 'skipped',
+							'compare' => 'NOT EXISTS',
+						),
+						array(
+							'relation' => 'OR',
+							array(
+								'key'     => $prefix . 'attempts',
+								'compare' => 'NOT EXISTS',
+							),
+							array(
+								'key'     => $prefix . 'attempts',
+								'value'   => $attempts,
+								'compare' => '<',
+								'type'    => 'NUMERIC',
+							),
+						),
+					),
+				)
+			)
+		);
 	}
 
 	/**
@@ -194,6 +276,15 @@ final class InquiryRepository {
 	 */
 	public function mark_delivered( int $id ): void {
 		update_post_meta( $id, InquiryPostType::META_PREFIX . 'delivered', '1' );
+	}
+
+	/**
+	 * Records that the inquiry will never be sent.
+	 *
+	 * @param int $id Inquiry.
+	 */
+	public function mark_skipped( int $id ): void {
+		update_post_meta( $id, InquiryPostType::META_PREFIX . 'skipped', '1' );
 	}
 
 	/**

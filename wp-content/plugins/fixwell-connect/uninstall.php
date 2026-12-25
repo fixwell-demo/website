@@ -1,7 +1,7 @@
 <?php
 /**
- * Removes everything the plugin stored when it is deleted: options, inquiries, waiting retries and
- * transients.
+ * Removes everything the plugin stored when it is deleted: options, inquiries with their delivery state, the
+ * recurring event and transients.
  *
  * @package Fixwell\Connect
  */
@@ -16,7 +16,7 @@ require_once __DIR__ . '/src/Support/Transients.php';
 ( static function (): void {
 	delete_option( 'fixwell_connect_runs' );
 	delete_option( 'fixwell_connect_settings' );
-	wp_unschedule_hook( 'fixwell_connect_retry' );
+	wp_unschedule_hook( 'fixwell_connect_sweep' );
 
 	$inquiries = get_posts(
 		array(

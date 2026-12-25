@@ -21,6 +21,7 @@ final class UninstallTest extends IntegrationTestCase {
 		$this->answer = 500;
 		$this->submit( $this->post() );
 		$this->submit( $this->post( array( 'email' => 'x' ) ) );
+		$this->plugin->ensure_sweep();
 		update_option( 'fixwell_connect_settings', array( 'notice' => 'x' ) );
 		// As on a real uninstall, the post type is not registered.
 		unregister_post_type( 'fixwell_inquiry' );
@@ -37,6 +38,6 @@ final class UninstallTest extends IntegrationTestCase {
 		$this->assertSame( '0', $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_type = 'fixwell_inquiry'" ) );
 		$this->assertSame( '0', $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE meta_key LIKE '\\_fixwell\\_%'" ) );
 		$this->assertSame( '0', $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->options} WHERE option_name LIKE '%transient%fixwell\\_%'" ) );
-		$this->assertStringNotContainsString( 'fixwell_connect_retry', (string) wp_json_encode( _get_cron_array() ) );
+		$this->assertStringNotContainsString( 'fixwell_connect_sweep', (string) wp_json_encode( _get_cron_array() ) );
 	}
 }

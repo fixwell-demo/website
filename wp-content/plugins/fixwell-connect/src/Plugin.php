@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Fixwell\Connect;
 
 use Closure;
+use Fixwell\Connect\Cli\DeliverCommand;
 use Fixwell\Connect\Cli\DemoCommand;
 use Fixwell\Connect\Form\ContactForm;
 use Fixwell\Connect\Form\SubmissionHandler;
@@ -92,12 +93,10 @@ final class Plugin {
 		add_action( 'admin_post_nopriv_' . ContactForm::ACTION, array( $this, 'submit' ) );
 		add_action( 'admin_post_' . ContactForm::ACTION, array( $this, 'submit' ) );
 		add_action( 'admin_post_' . SettingsPage::TEST_ACTION, fn() => $this->settings_page()->handle_test_event() );
-		add_action(
-			Dispatcher::HOOK,
-			fn( $inquiry_id, $attempt ) => $this->dispatcher()->retry( (int) $inquiry_id, (int) $attempt ),
-			10,
-			2
-		);
+		// Every minute on purpose: a retry is due a minute after the first attempt.
+		add_filter( 'cron_schedules', array( $this, 'schedules' ) ); // phpcs:ignore WordPress.WP.CronInterval.CronSchedulesInterval
+		add_action( 'init', array( $this, 'ensure_sweep' ) );
+		add_action( Dispatcher::SWEEP_HOOK, fn() => $this->dispatcher()->deliver_due() );
 
 		$post_type = new InquiryPostType();
 		add_filter( 'manage_' . InquiryPostType::NAME . '_posts_columns', array( $post_type, 'columns' ) );
@@ -108,10 +107,35 @@ final class Plugin {
 			static fn( array $actions ): array => array_diff_key( $actions, array( 'edit' => true ) )
 		);
 
-		register_deactivation_hook( FIXWELL_CONNECT_FILE, static fn() => wp_unschedule_hook( Dispatcher::HOOK ) );
+		register_activation_hook( FIXWELL_CONNECT_FILE, array( $this, 'ensure_sweep' ) );
+		register_deactivation_hook( FIXWELL_CONNECT_FILE, static fn() => wp_unschedule_hook( Dispatcher::SWEEP_HOOK ) );
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
 			$this->register_commands();
+		}
+	}
+
+	/**
+	 * Adds the interval of the sweep.
+	 *
+	 * @param array<string, array{interval: int, display: string}> $schedules Intervals of cron.
+	 * @return array<string, array{interval: int, display: string}>
+	 */
+	public function schedules( array $schedules ): array {
+		$schedules['fixwell_every_minute'] = array(
+			'interval' => 60,
+			'display'  => __( 'Every minute', 'fixwell-connect' ),
+		);
+
+		return $schedules;
+	}
+
+	/**
+	 * Keeps the sweep scheduled: one recurring event, whatever the number of inquiries.
+	 */
+	public function ensure_sweep(): void {
+		if ( ! wp_next_scheduled( Dispatcher::SWEEP_HOOK ) ) {
+			wp_schedule_event( time(), 'fixwell_every_minute', Dispatcher::SWEEP_HOOK );
 		}
 	}
 
@@ -150,9 +174,14 @@ final class Plugin {
 	}
 
 	/**
-	 * `wp fixwell demo …`.
+	 * `wp fixwell deliver` and `wp fixwell demo …`.
 	 */
 	private function register_commands(): void {
+		WP_CLI::add_command(
+			'fixwell deliver',
+			fn() => $this->deliver_command()(),
+			array( 'shortdesc' => 'Makes the delivery attempts that are due.' )
+		);
 		WP_CLI::add_command(
 			'fixwell demo seed',
 			fn( array $args, array $assoc_args ) => $this->demo_command()->seed( $args, $assoc_args ),
@@ -250,6 +279,13 @@ final class Plugin {
 			$this->limit_per_client(),
 			$this->limit_per_site()
 		);
+	}
+
+	/**
+	 * `wp fixwell deliver`.
+	 */
+	public function deliver_command(): DeliverCommand {
+		return new DeliverCommand( $this->dispatcher() );
 	}
 
 	/**

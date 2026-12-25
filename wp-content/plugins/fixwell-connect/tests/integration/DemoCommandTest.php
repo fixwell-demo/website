@@ -119,6 +119,7 @@ final class DemoCommandTest extends IntegrationTestCase {
 		set_transient( 'other_plugin', 1, 60 );
 		$id = $this->stored()[0];
 		wp_trash_post( $this->stored()[0] );
+		$this->plugin->ensure_sweep();
 
 		$this->plugin->demo_command()->reset( array(), array( 'yes' => true ) );
 
@@ -126,7 +127,8 @@ final class DemoCommandTest extends IntegrationTestCase {
 		$this->assertSame( array(), $this->stored() );
 		$this->assertNull( get_post( $id ) );
 		$this->assertSame( array(), $this->plugin->run_log()->all() );
-		$this->assertFalse( wp_next_scheduled( 'fixwell_connect_retry', array( $id, 2 ) ) );
+		$this->assertFalse( wp_next_scheduled( 'fixwell_connect_sweep' ) );
+		$this->assertSame( '0', $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE meta_key LIKE '\\_fixwell\\_%'" ) );
 		$this->assertSame( '0', $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->options} WHERE option_name LIKE '%transient%fixwell\\_%'" ) );
 		$this->assertEquals( 1, get_transient( 'other_plugin' ) );
 	}

@@ -34,7 +34,7 @@ final class RestTest extends IntegrationTestCase {
 		);
 		// Refused, so that a later attempt still has something to send.
 		$this->answer = 500;
-		$this->plugin->dispatcher()->dispatch( $id );
+		$this->plugin->dispatcher()->attempt( $id );
 	}
 
 	/**
@@ -73,7 +73,8 @@ final class RestTest extends IntegrationTestCase {
 		for ( $i = 0; $i < 60; $i++ ) {
 			$this->plugin->run_log()->add( "run $i", 'x', $i, true, $this->clock->now() );
 		}
-		$this->plugin->dispatcher()->retry( $this->stored()[0], 2 );
+		$this->clock->advance( 60 );
+		$this->plugin->dispatcher()->attempt( $this->stored()[0] );
 		wp_set_current_user( 0 );
 
 		$response = $this->get( '/fixwell/v1/runs' );

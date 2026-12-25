@@ -21,7 +21,7 @@ const optional = ['Phone', 'Preferred date', 'Postcode'];
 type Run = { input: string; output: string; result: string };
 type Received = {
   headers: Record<string, string>;
-  event: { id: string; data: { message: string } };
+  event: { id: string; data: { inquiry_id: number; message: string } };
 };
 
 // What tells this inquiry from the others, also after masking: the end of the phone number and
@@ -243,27 +243,23 @@ test.describe('contact form', () => {
     expect(first.refused).toHaveLength(1);
     expect((await runsOf(request, mine.isIn)).map((run) => run.result)).toEqual(['error']);
 
-    // The retry is due in a minute; WP-CLI runs it now.
-    try {
-      execFileSync(
-        'docker',
-        [
-          ...['compose', 'run', '--rm', '-T', '--no-deps', 'wpcli'],
-          ...['wp', 'cron', 'event', 'run', 'fixwell_connect_retry'],
-        ],
-        { cwd: root, stdio: 'pipe' },
-      );
-    } catch {
-      // The same test in the other browser project may have run it already.
-    }
+    // The retry is due in a minute: the test makes it due at once and runs the delivery command.
+    execFileSync(
+      'docker',
+      [
+        ...['compose', 'run', '--rm', '-T', '--no-deps', 'wpcli', 'sh', '-c'],
+        'wp post meta update "$1" _fixwell_next_at 0 && wp fixwell deliver',
+        ...['sh', String(first.refused[0].event.data.inquiry_id)],
+      ],
+      { cwd: root, stdio: 'pipe' },
+    );
 
     await expect
       .poll(async () => (await received(request, mine.message)).events.map((e) => e.event.id), {
         timeout: 20_000,
       })
       .toEqual([first.refused[0].event.id]);
-    // Newest first: the failed attempt, then the second one. Both browser projects may run the
-    // waiting retry at the same moment, which sends it twice; the receiver still keeps one event.
+    // Newest first: the failed attempt, then the second one.
     await expect
       .poll(async () => {
         const runs = await runsOf(request, mine.isIn);

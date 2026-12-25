@@ -87,7 +87,7 @@ final class DemoCommand {
 		$today     = $this->clock->now()->setTimezone( wp_timezone() );
 		$validator = new InquiryValidator( $today );
 		foreach ( $this->fixtures( $today->modify( '+7 days' )->format( 'Y-m-d' ) ) as $raw ) {
-			$this->dispatcher->dispatch( $this->repository->save( $validator->validate( $raw )->inquiry() ) );
+			$this->dispatcher->attempt( $this->repository->save( $validator->validate( $raw )->inquiry() ) );
 		}
 
 		$configured = null !== $this->config->webhook_url() && $this->config->has_secret();
@@ -99,7 +99,7 @@ final class DemoCommand {
 	}
 
 	/**
-	 * Removes the inquiries, the run log, the waiting retries and the plugin's transients.
+	 * Removes the inquiries, the run log, the sweep's event and the plugin's transients.
 	 *
 	 * @param string[]             $args       Unused.
 	 * @param array<string, mixed> $assoc_args `yes` is required.
@@ -109,7 +109,7 @@ final class DemoCommand {
 			WP_CLI::error( 'This deletes all inquiries and runs. Run it again with --yes.' );
 		}
 
-		wp_unschedule_hook( Dispatcher::HOOK );
+		wp_unschedule_hook( Dispatcher::SWEEP_HOOK );
 		$deleted = $this->repository->delete_all();
 		$this->log->clear();
 		Transients::delete_all();
