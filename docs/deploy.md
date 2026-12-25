@@ -209,7 +209,7 @@ a small server's core is likely to be slower. The deploy waits 180 seconds.
 `make test-image` builds the image, starts the production Compose file as the project
 `website-deploy` on `http://localhost:8090`, checks it and removes it with its data. Further
 `website-deploy-*` projects check an unfilled `.env`, an interrupted database initialisation and the
-https settings. It takes about thirteen minutes and needs Docker with Compose, GNU Make, Node 22+,
+https settings. It takes about sixteen minutes and needs Docker with Compose, GNU Make, Node 22+,
 `jq`, `curl`, `openssl`, a free port 8090, and the test dependencies (`make deps`).
 
 ## If a deploy fails
