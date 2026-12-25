@@ -15,6 +15,8 @@ use Fixwell\Connect\Inquiry\Inquiry;
 use Fixwell\Connect\Inquiry\InquiryRepository;
 use Fixwell\Connect\Support\Clock;
 use Fixwell\Connect\Support\Mask;
+use InvalidArgumentException;
+use JsonException;
 use WP_Error;
 
 /**
@@ -75,12 +77,22 @@ final class Dispatcher {
 			return false;
 		}
 
-		$attempt = $this->repository->claim_attempt(
-			$inquiry_id,
-			$this->clock->now()->getTimestamp(),
-			self::DELAYS,
-			fn() => $this->store_event( $inquiry_id, $inquiry )
-		);
+		try {
+			$attempt = $this->repository->claim_attempt(
+				$inquiry_id,
+				$this->clock->now()->getTimestamp(),
+				self::DELAYS,
+				fn() => $this->store_event( $inquiry_id, $inquiry )
+			);
+		} catch ( InvalidArgumentException | JsonException $error ) {
+			// An inquiry whose event cannot be built is finished here: left due, it would fail the
+			// same way on every sweep and keep the ones behind it waiting. Only the two errors of
+			// building are caught: a failed write is not a reason to give an inquiry up.
+			$this->repository->mark_skipped( $inquiry_id );
+			$line = mb_substr( Mask::inquiry_line( $inquiry ), 0, self::LINE_LENGTH, 'UTF-8' );
+			$this->log->add( $line . ' → inquiry.created', 'skipped: no event could be built', 0, false, $this->clock->now() );
+			return true;
+		}
 		if ( InquiryRepository::NOT_DUE === $attempt ) {
 			return false;
 		}

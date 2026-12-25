@@ -518,6 +518,25 @@ final class DispatcherTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * One inquiry whose event cannot be built does not keep a sweep from the ones behind it.
+	 */
+	public function test_an_inquiry_whose_event_cannot_be_built_is_skipped_and_the_rest_delivered(): void {
+		$broken = $this->save();
+		$sound  = $this->save();
+		// The same site with a source of ids that the event rejects.
+		$faulty = new \Fixwell\Connect\Plugin( clock: $this->clock, uuid: static fn(): string => 'not-a-uuid' );
+
+		$this->assertTrue( $faulty->dispatcher()->attempt( $broken ) );
+
+		$this->assertTrue( $this->state( $broken )['skipped'] );
+		$this->assertContains( 'skipped: no event could be built', array_column( $this->plugin->run_log()->all(), 'output' ) );
+		$this->assertSame( 1, $this->sweep(), 'the sweep goes on to the next inquiry' );
+		$this->assertTrue( $this->state( $sound )['delivered'] );
+		$this->assertFalse( $this->state( $broken )['delivered'] );
+		$this->assertSame( 0, $this->sweep( 600 ), 'the skipped inquiry is not tried again' );
+	}
+
+	/**
 	 * A sweep is bounded and takes the oldest first.
 	 */
 	public function test_a_sweep_takes_the_oldest_first_up_to_its_limit(): void {
